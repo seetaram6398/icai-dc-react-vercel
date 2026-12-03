@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePopups } from '../components/Popup';
 import {
   isValidEmail, sanitizeDigits, isValidMobile, isValidPincode, isValidStdCode,
-  isValidLandline, isValidPan, isValidAadhaar, isValidGstin,
+  isValidLandline, isValidPan, isValidGstin,
   sanitizeAlphaNumUpper, sanitizeUpper, isValidName, isValidFirmName,
   isFutureDate, isDateRangeOk,
 } from '../utils/validators';
@@ -20,7 +20,6 @@ const MAX_DOC_BYTES = 150 * 1024 * 1024;
 const SIGNATURE_MAX_MB = 5;
 const IDENTITY_TYPES = [
   { value: 'PAN', label: 'PAN Card' },
-  { value: 'AADHAAR', label: 'Aadhaar Card' },
   { value: 'VOTER_ID', label: 'Voter ID Card' },
   { value: 'PASSPORT', label: 'Passport' },
   { value: 'DRIVING_LICENCE', label: 'Driving Licence' },
@@ -36,9 +35,6 @@ function validateIdentityNumber(type, value) {
   if (!v) return 'Please enter Identity Number';
   if (type === 'PAN') {
     return isValidPan(v) ? null : 'Please enter a valid PAN No (e.g., AAAPA1234A)';
-  }
-  if (type === 'AADHAAR') {
-    return isValidAadhaar(v) ? null : 'Please enter a valid 12-digit Aadhaar No';
   }
   if (type === 'VOTER_ID') {
     return /^[A-Za-z0-9]{6,20}$/.test(v.toUpperCase()) ? null : 'Please enter a valid Voter ID No';
@@ -1537,7 +1533,7 @@ export default function FileComplaint({ informationMode = false }) {
                   const v = form.identityType === 'PAN' ? sanitizeAlphaNumUpper(raw, 10) : raw.toUpperCase().replace(/[^A-Z0-9\-\/ ]/g, '').slice(0, 30);
                   setForm({ ...form, aadharNo: v });
                 }}
-                placeholder={form.identityType === 'PAN' ? 'AAAPA1234A' : form.identityType === 'AADHAAR' ? '12-digit Aadhaar No' : 'Enter identity number'}
+                placeholder={form.identityType === 'PAN' ? 'AAAPA1234A' : 'Enter identity number'}
               />
             </div>
             <div className="col-md-4">
