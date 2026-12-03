@@ -236,7 +236,7 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
               {d.isAudioVideo === '1' && (
                 <>
                   <div className="col-md-4">
-                    <label className="form-label small fw-semibold">Upload Audio/Video *</label>
+                    <label className="form-label small fw-semibold">Upload Audio/Video<span className="req-asterisk"> *</span></label>
                     <input
                       type="file"
                       className="form-control form-control-sm"
@@ -246,7 +246,7 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
                     <div className="form-text">MP3, WAV, MP4, WMV, AVI — max 15 MB</div>
                   </div>
                   <div className="col-md-4">
-                    <label className="form-label small fw-semibold">Upload Digital Evidence Certificate *</label>
+                    <label className="form-label small fw-semibold">Upload Digital Evidence Certificate (Optional)</label>
                     <input
                       type="file"
                       className="form-control form-control-sm"

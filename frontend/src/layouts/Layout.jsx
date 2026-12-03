@@ -185,7 +185,7 @@ export default function Layout() {
     ? 'Suo Moto'
     : ut === 14
       ? 'File Offline Complaint'
-      : [2, 3].includes(ut) ? 'Add New Complaint' : 'File Complaint';
+      : [2, 3].includes(ut) ? 'File New Complaint' : 'File Complaint';
   const currentLabel = pageTitle === '/file-complaint'
     ? fileComplaintLabel
     : pageTitle === '/my-complaints' && isFirmUser

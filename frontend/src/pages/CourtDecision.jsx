@@ -115,7 +115,7 @@ export default function CourtDecision() {
           <form onSubmit={submit}>
             <div className="row g-3">
               <div className="col-md-4">
-                <label className="form-label small fw-semibold">Case No *</label>
+                <label className="form-label small fw-semibold">Case No<span className="req-asterisk"> *</span></label>
                 <select className="form-select" value={form.causeListId} onChange={onCaseChange}>
                   <option value="">-- Select --</option>
                   {cases.map((c) => (
@@ -135,15 +135,15 @@ export default function CourtDecision() {
                 </select>
               </div>
               <div className="col-md-6">
-                <label className="form-label small fw-semibold">Presence Details *</label>
+                <label className="form-label small fw-semibold">Presence Details<span className="req-asterisk"> *</span></label>
                 <textarea className="form-control" rows="3" value={form.presenceDetails} onChange={set('presenceDetails')} />
               </div>
               <div className="col-md-6">
-                <label className="form-label small fw-semibold">Direction *</label>
+                <label className="form-label small fw-semibold">Direction<span className="req-asterisk"> *</span></label>
                 <textarea className="form-control" rows="3" value={form.direction} onChange={set('direction')} />
               </div>
               <div className="col-md-4">
-                <label className="form-label small fw-semibold">Decision *</label>
+                <label className="form-label small fw-semibold">Decision<span className="req-asterisk"> *</span></label>
                 <select className="form-select" value={form.decision} onChange={set('decision')}>
                   <option value="">-- Select --</option>
                   {decisionOptions.map((d) => (

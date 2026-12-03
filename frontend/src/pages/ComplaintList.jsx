@@ -44,7 +44,7 @@ function ComplaintList({ informationMode = false }) {
     : ([1, 2, 3, 14].includes(ut) && Number(user?.IsFirmUser) !== 1);
   const fileComplaintLabel = showInformation
     ? 'Register Information'
-    : (ut === 1 ? 'File New Complaint' : ut === 14 ? 'File Offline Complaint' : 'Add New Complaint');
+    : (ut === 1 ? 'File New Complaint' : ut === 14 ? 'File Offline Complaint' : 'File New Complaint');
   // Rule 5(4) - the staff (Admin / DD / SO) also see the clubbing and closure
   // relationships in the complaint list; the parties only ever see complaint
   // numbers, never any other detail of a clubbed complaint.

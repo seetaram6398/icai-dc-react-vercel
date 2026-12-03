@@ -41,11 +41,11 @@ export default function BoardManagement() {
             <div className="card-body">
               <form onSubmit={submit}>
                 <div className="mb-2">
-                  <label className="form-label small">Council Year *</label>
+                  <label className="form-label small">Council Year<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.councilYear} onChange={set('councilYear')} required />
                 </div>
                 <div className="mb-2">
-                  <label className="form-label small">Board Name *</label>
+                  <label className="form-label small">Board Name<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.boardName} onChange={set('boardName')} required />
                 </div>
                 <div className="mb-2">

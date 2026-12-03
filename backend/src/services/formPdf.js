@@ -797,8 +797,8 @@ async function buildComplaintPdf(id, opts) {
 
   // ---------- Attachments ----------
   if (attach.length) {
-    ensureSpace(24);
-    y -= 12;
+    page = doc.addPage(A4);
+    y = A4[1] - M;
     headingRow('', isInformation ? 'Documents Attached to this Information' : 'Documents Attached to this Complaint');
     for (const f of attach) {
       const name = f.title || f.rel.split('/').pop();

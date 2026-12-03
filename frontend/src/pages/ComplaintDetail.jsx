@@ -2232,6 +2232,10 @@ export default function ComplaintDetail() {
   const [woDdId, setWoDdId] = useState('');
   const [woRemarks, setWoRemarks] = useState('');
   const [woBusy, setWoBusy] = useState(false);
+  const [hardCopyDate, setHardCopyDate] = useState('');
+  const [hardCopyBusy, setHardCopyBusy] = useState(false);
+  const [extraDocFile, setExtraDocFile] = useState(null);
+  const [extraDocBusy, setExtraDocBusy] = useState(false);
   const popup = usePopups();
 
   useEffect(() => {
@@ -2337,6 +2341,54 @@ export default function ComplaintDetail() {
 
   const reload = () => api.get(`/complaints/${id}`).then((res) => setC(res.data)).catch(() => {});
 
+  const markHardCopyReceived = async () => {
+    setHardCopyBusy(true);
+    try {
+      const { data } = await api.post(`/complaints/${id}/hard-copy`, { receivedDate: hardCopyDate || undefined });
+      popup.success(`Hard copy received. Final complaint number: ${data.CompNo}`);
+      reload();
+    } catch (ex) {
+      popup.error(ex?.response?.data?.error || 'Failed to mark hard copy received.');
+    } finally {
+      setHardCopyBusy(false);
+    }
+  };
+
+  const addComplaintDocument = async () => {
+    if (!extraDocFile) {
+      popup.warning('Please choose a document to upload.');
+      return;
+    }
+    setExtraDocBusy(true);
+    try {
+      const uploaded = await uploadFile(extraDocFile, 'complaint-document');
+      await api.post(`/complaints/${id}/documents`, {
+        docUrl: uploaded.relativePath || uploaded.path || uploaded.filename,
+        documentId: extraDocFile.name,
+      });
+      popup.success('Document added to the complaint.');
+      setExtraDocFile(null);
+      reload();
+    } catch (ex) {
+      popup.error(ex?.response?.data?.error || 'Failed to upload the document.');
+    } finally {
+      setExtraDocBusy(false);
+    }
+  };
+
+  const sendHardCopyReminder = async () => {
+    setHardCopyBusy(true);
+    try {
+      const { data } = await api.post(`/complaints/${id}/hard-copy-reminder`);
+      popup.success(data.message || 'Reminder recorded.');
+      reload();
+    } catch (ex) {
+      popup.error(ex?.response?.data?.error || 'Failed to send reminder.');
+    } finally {
+      setHardCopyBusy(false);
+    }
+  };
+
   // Rule 5(4) - open the details of any complaint that has been clubbed or
   // closed against this complaint (or the previous complaint it is clubbed
   // with) so that every one of them can be checked from here.
@@ -2393,10 +2445,6 @@ export default function ComplaintDetail() {
     if (scSheet?.isAudioVideo === '1') {
       if (!Array.isArray(scSheet.audioVideo) || scSheet.audioVideo.length === 0) {
         popup.warning('Please upload Audio/Video Evidence.');
-        return;
-      }
-      if (!String(scSheet.digitalEvidenceCert || '').trim()) {
-        popup.warning('Please upload Digital Evidence Certificate.');
         return;
       }
     }
@@ -3103,6 +3151,7 @@ export default function ComplaintDetail() {
     c.viewerIsInternal !== undefined && c.viewerIsInternal !== null
       ? !!c.viewerIsInternal
       : !([2, 3, 11].includes(ut) || isParty);
+  const canManageComplaintActions = [1, 4, 5, 6, 7, 8, 9, 10, 12, 13].includes(Number(ut));
   // Written statements filed by the answerable members of a firm complaint.
   const writtenStatements = (c.subStatus || []).filter((s) => Number(s.StatusID) === 16);
   const isExternalParty = !viewerIsInternal || isClubbedParty;
@@ -3282,7 +3331,7 @@ export default function ComplaintDetail() {
               className="btn btn-primary btn-sm"
               onClick={() => navigate('/file-complaint')}
             >
-              <i className="bi bi-plus-circle me-1" />Add New Complaint
+              <i className="bi bi-plus-circle me-1" />File New Complaint
             </button>
           )}
           <button
@@ -3456,6 +3505,50 @@ export default function ComplaintDetail() {
           {Number(c.StatusID) === 134
             ? ' is awaiting assignment to the Scrutiny Officer.'
             : ' forwarded to the Scrutiny Officer.'}
+        </div>
+      )}
+
+      {Number(c.StatusID) === 138 && (
+        <div className="card ds-card mb-4">
+          <div className="card-header">
+            <div className="card-title">
+              <i className="bi bi-envelope-paper" />
+              Wait for Hard Copy
+            </div>
+          </div>
+          <div className="card-body">
+            <div className="alert alert-warning small mb-3">
+              The complaint was submitted online with temporary number{' '}
+              <strong>{c.CompNo}</strong>. The final complaint number will be generated after the signed hard copy is received.
+            </div>
+            {canManageComplaintActions && (
+              <div className="row g-3 align-items-end">
+                <div className="col-md-4">
+                  <label className="form-label small fw-semibold">Date of Hard Copy Received</label>
+                  <input
+                    type="date"
+                    className="form-control"
+                    value={hardCopyDate}
+                    onChange={(e) => setHardCopyDate(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-8 d-flex flex-wrap gap-2">
+                  <button className="btn btn-success" type="button" disabled={hardCopyBusy} onClick={markHardCopyReceived}>
+                    <i className="bi bi-check2-circle me-1" />Yes, Hard Copy Received
+                  </button>
+                  <button className="btn btn-outline-primary" type="button" disabled={hardCopyBusy} onClick={sendHardCopyReminder}>
+                    <i className="bi bi-send me-1" />Send Reminder
+                  </button>
+                </div>
+                {Number(c.HardCopyReminderCount) > 0 && (
+                  <div className="col-12 small text-muted">
+                    Reminders sent: {Number(c.HardCopyReminderCount)}
+                    {c.HardCopyLastReminderDate ? ` · Last sent ${fmtDate(c.HardCopyLastReminderDate)}` : ''}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -4010,6 +4103,27 @@ export default function ComplaintDetail() {
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+            {canManageComplaintActions && (
+              <div className="border-top pt-3 mt-3">
+                <div className="small fw-semibold mb-2">
+                  <i className="bi bi-upload me-1" />Add document to this complaint
+                </div>
+                <p className="small text-muted mb-2">
+                  Use this when the complainant could not upload all documents at once (for example, the total upload crossed 150 MB).
+                </p>
+                <div className="d-flex flex-wrap gap-2 align-items-center">
+                  <input
+                    type="file"
+                    className="form-control form-control-sm"
+                    style={{ maxWidth: 360 }}
+                    onChange={(e) => setExtraDocFile(e.target.files?.[0] || null)}
+                  />
+                  <button className="btn btn-sm btn-primary" type="button" disabled={extraDocBusy || !extraDocFile} onClick={addComplaintDocument}>
+                    <i className="bi bi-plus-lg me-1" />Add Document
+                  </button>
+                </div>
               </div>
             )}
           </Section>

@@ -19,6 +19,7 @@ const UPLOAD_DIRS = {
   respondent: 'RespondentReply',
   defect: 'DefectResponse',
   withdrawal: 'Withdrawal',
+  'complaint-document': 'ComplaintDocument',
   workflow: 'Workflow',
 };
 

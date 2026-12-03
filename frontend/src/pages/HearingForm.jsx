@@ -54,7 +54,7 @@ export default function HearingForm() {
         <div className="card-body">
           <div className="row g-3">
             <div className="col-12">
-              <label className="form-label">Complaint *</label>
+              <label className="form-label">Complaint<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.compId} onChange={set('compId')} required>
                 <option value="">Select complaint</option>
                 {complaints.map((c) => (
@@ -63,11 +63,11 @@ export default function HearingForm() {
               </select>
             </div>
             <div className="col-md-6">
-              <label className="form-label">Hearing Date *</label>
+              <label className="form-label">Hearing Date<span className="req-asterisk"> *</span></label>
               <input type="date" className="form-control" value={form.causeDate} onChange={set('causeDate')} required />
             </div>
             <div className="col-md-6">
-              <label className="form-label">Hearing Time *</label>
+              <label className="form-label">Hearing Time<span className="req-asterisk"> *</span></label>
               <input type="time" className="form-control" value={form.causeTime} onChange={set('causeTime')} required />
             </div>
             <div className="col-md-6">

@@ -27,6 +27,7 @@ const UPLOAD_DIRS = {
   respondent: 'RespondentReply',
   defect: 'DefectResponse',
   withdrawal: 'Withdrawal',
+  'complaint-document': 'ComplaintDocument',
   // Workflow attachments - the documents attached by the internal users while
   // the complaint moves through the stages.
   workflow: 'Workflow',
@@ -43,6 +44,10 @@ const PDF_ONLY_TYPES = new Set(['ddtoSO', 'respondent', 'withdrawal', 'workflow'
 // the browser -> Vercel Blob client-upload flow below instead.
 const MAX_FUNCTION_BYTES = ON_VERCEL ? 4 * 1024 * 1024 : 20 * 1024 * 1024;
 const MAX_CLIENT_BYTES = 20 * 1024 * 1024;
+const MAX_TYPE_BYTES = {
+  signature: 5 * 1024 * 1024,
+  aadhar: 0.5 * 1024 * 1024,
+};
 
 function uniqueFilename(originalname) {
   const ext = path.extname(originalname || '');
@@ -91,7 +96,7 @@ async function clientUploadHandler(req, res) {
         if (!pathname.startsWith(`${dir}/`)) throw new Error('Invalid upload path');
         return {
           addRandomSuffix: false,
-          maximumSizeInBytes: MAX_CLIENT_BYTES,
+          maximumSizeInBytes: MAX_TYPE_BYTES[type] || MAX_CLIENT_BYTES,
           allowedContentTypes: PDF_ONLY_TYPES.has(type) ? ['application/pdf'] : undefined,
         };
       },
@@ -125,6 +130,12 @@ router.post('/', authMiddleware, upload.single('file'), async (req, res) => {
   const type = (req.body && req.body.type) || req.query.type || 'other';
   const invalid = pdfOnlyError(type, req.file.originalname);
   if (invalid) return res.status(400).json({ error: invalid });
+  const typeLimit = MAX_TYPE_BYTES[type];
+  if (typeLimit && req.file.size > typeLimit) {
+    return res.status(400).json({
+      error: `File size should be less than ${typeLimit < 1024 * 1024 ? `${Math.round(typeLimit / 1024)}kb` : `${typeLimit / (1024 * 1024)}MB`}`,
+    });
+  }
 
   const dir = UPLOAD_DIRS[type] || 'OtherCompDoc';
   const filename = uniqueFilename(req.file.originalname);

@@ -88,7 +88,7 @@ export default function AgendaGenerate() {
           </select>
         </div>
         <div className="col-md-4">
-          <label className="form-label small fw-semibold">Meeting Date *</label>
+          <label className="form-label small fw-semibold">Meeting Date<span className="req-asterisk"> *</span></label>
           <input type="date" className="form-control" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
         <div className="col-md-2">

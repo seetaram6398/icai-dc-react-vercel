@@ -15,6 +15,9 @@ import './Reports.css';
 
 const CCODES = ['91', '1', '44', '61', '971', '966', '65', '977', '880', '94', '92'];
 const GOV_COMP_TYPE_LABELS = ['Central Goverment', 'State Goverment', 'Regulatory Agency'];
+const NOT_KNOWN_SCHEDULE = 'NOT_KNOWN';
+const MAX_DOC_BYTES = 150 * 1024 * 1024;
+const SIGNATURE_MAX_MB = 5;
 const IDENTITY_TYPES = [
   { value: 'PAN', label: 'PAN Card' },
   { value: 'AADHAAR', label: 'Aadhaar Card' },
@@ -140,28 +143,50 @@ function ImagePreview({ src, placeholder, width = 96, height = 96, onRemove }) {
   );
 }
 
-function FileUploadInput({ label, hint, accept, sizeMB = 15, onUpload, current, required, preview, type = 'other' }) {
+function FileUploadInput({ label, hint, accept, sizeMB = 15, onUpload, onUploadMany, multiple = false, current, required, preview, type = 'other' }) {
   const [busy, setBusy] = useState(false);
   const [objUrl, setObjUrl] = useState('');
   const popup = usePopups();
   useEffect(() => () => { if (objUrl) URL.revokeObjectURL(objUrl); }, [objUrl]);
-  const handle = async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
+  const validateFile = (f) => {
     if (accept && !accept.split(',').some((a) => f.name.toLowerCase().endsWith(a.trim()))) {
       popup.warning(`Only ${accept} files allowed`);
-      return;
+      return false;
     }
     if (f.size > sizeMB * 1024 * 1024) {
       const limit = sizeMB && sizeMB < 1 ? `${Math.round(sizeMB * 1024)}kb` : `${sizeMB}MB`;
       popup.warning(`File size should be less than ${limit}`);
+      return false;
+    }
+    return true;
+  };
+  const handle = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    if (!files.every(validateFile)) return;
+    if (multiple) {
+      setBusy(true);
+      try {
+        const uploaded = [];
+        for (const f of files) {
+          const data = await uploadFile(f, type);
+          uploaded.push({ path: data.relativePath || data.path, name: f.name, size: f.size });
+        }
+        onUploadMany(uploaded);
+      } catch (ex) {
+        popup.error('Upload failed');
+      } finally {
+        setBusy(false);
+        e.target.value = '';
+      }
       return;
     }
+    const f = files[0];
     if (preview) setObjUrl(URL.createObjectURL(f));
     setBusy(true);
     try {
       const data = await uploadFile(f, type);
-      onUpload(data.relativePath || data.path, f.name);
+      onUpload(data.relativePath || data.path, f.name, f.size);
     } catch (ex) {
       popup.error('Upload failed');
       setObjUrl('');
@@ -171,9 +196,9 @@ function FileUploadInput({ label, hint, accept, sizeMB = 15, onUpload, current, 
   };
   return (
     <div>
-      <label className="form-label fw-semibold mb-1">{label}{required && ' *'}</label>
-      {hint && <div className="small text-muted mb-1" style={{ fontSize: 11 }}>{hint}</div>}
-      <input type="file" className="form-control form-control-sm" accept={accept} onChange={handle} disabled={busy} />
+      <label className="form-label fw-semibold mb-1">{label}{required && <span className="req-asterisk"> *</span>}</label>
+      {hint && <div className="small text-muted mb-1" style={{ fontSize: 11, whiteSpace: 'pre-line' }}>{hint}</div>}
+      <input type="file" className="form-control form-control-sm" accept={accept} multiple={multiple} onChange={handle} disabled={busy} />
       {busy && <small className="text-muted">Uploading...</small>}
       {(objUrl || current) && preview && (
         <ImagePreview
@@ -189,7 +214,7 @@ function FileUploadInput({ label, hint, accept, sizeMB = 15, onUpload, current, 
 
 const IMAGE_HINT = "(File Size should be less than 500kb ) (.png, .jpg, .jpeg file format supported)";
 const PDF_HINT = "(File Size should be less than 10 MB ) (.pdf file format supported)\n(In case of document in vernacular/national language, Kindly submit a duly certified true english translation of the same.)";
-const DOC_HINT = "(Total File Size should be less than 150 MB and Each file should be less than 15 MB )(.pdf file format supported)\n(In case of document in vernacular/national language, Kindly submit a duly certified true english translation of the same.)";
+const DOC_HINT = "(Each file should be less than 15 MB; up to 150 MB can be uploaded here. Larger sets can be added later through the Additional Document option)(.pdf file format supported)\n(In case of document in vernacular/national language, Kindly submit a duly certified true english translation of the same.)";
 
 function toDateInput(v) {
   if (!v) return '';
@@ -266,7 +291,9 @@ export default function FileComplaint({ informationMode = false }) {
   const [compCaptcha, setCompCaptcha] = useState(null);
   const [compCaptchaAnswer, setCompCaptchaAnswer] = useState('');
   const [compLookupBusy, setCompLookupBusy] = useState(false);
-  const [complainantIsIcaiMember, setComplainantIsIcaiMember] = useState('yes');
+  const [complainantIsIcaiMember, setComplainantIsIcaiMember] = useState(
+    isSubSO || !!user?.MembershipNo || !!user?.CompMembershipNo ? 'yes' : 'no'
+  );
   // Preview saves the complaint as a draft (IsTemp=1). It is only considered
   // submitted, and auto-assigned to an SO, when the Submit button is pressed.
   const [isDraftComplaint, setIsDraftComplaint] = useState(searchParams.get('draft') === '1');
@@ -431,6 +458,10 @@ export default function FileComplaint({ informationMode = false }) {
     }
     let updated = scheds;
     for (const s of scheds) {
+      if (s.schedule === NOT_KNOWN_SCHEDULE || s.isNotKnown) {
+        updated = updated.map((x) => (x === s ? { ...x, scheduleName: 'Not Known', partLabel: '', itemLabel: '' } : x));
+        continue;
+      }
       const schLabel = schMaster.find((x) => String(x.value) === String(s.schedule))?.label || s.schedule;
       let partLabel = s.partNo;
       let itemLabel = s.itemNo;
@@ -460,6 +491,7 @@ export default function FileComplaint({ informationMode = false }) {
         const { data: d } = await api.get(`/complaints/${editId}`);
         if (cancelled) return;
         setIsDraftComplaint(Number(d.IsTemp) === 1);
+        if (!isInformant) setComplainantIsIcaiMember(d.CompMembershipNo ? 'yes' : 'no');
         const stateObj = states.find((s) => String(s.value) === String(d.StateID));
         const resStateObj = states.find((s) => String(s.value) === String(d.RStateID));
         const profStateObj = states.find(
@@ -568,17 +600,21 @@ export default function FileComplaint({ informationMode = false }) {
           memCommRegion: m.MemCommRegion || '',
           firmNo: m.FirmNo || '',
         })));
-        const scheds = (d.schedules || []).map((s) => ({
-          schedule: s.Schedule != null ? String(s.Schedule) : '',
-          partNo: s.PartNo != null ? String(s.PartNo) : '',
-          itemNo: s.ItemNo != null ? String(s.ItemNo) : '',
-          misconductDate: toDateInput(s.MisconductDate),
-          misconductDateFrom: toDateInput(s.Miscondate || s.MisconductDate),
-          misconductDateTo: toDateInput(s.MisconductDateTo),
-          scheduleName: '',
-          partLabel: '',
-          itemLabel: '',
-        }));
+        const scheds = (d.schedules || []).map((s) => {
+          const notKnown = s.Schedule == null && s.PartNo == null && s.ItemNo == null;
+          return {
+            schedule: notKnown ? NOT_KNOWN_SCHEDULE : (s.Schedule != null ? String(s.Schedule) : ''),
+            partNo: notKnown ? '' : (s.PartNo != null ? String(s.PartNo) : ''),
+            itemNo: notKnown ? '' : (s.ItemNo != null ? String(s.ItemNo) : ''),
+            misconductDate: toDateInput(s.MisconductDate),
+            misconductDateFrom: toDateInput(s.Miscondate || s.MisconductDate),
+            misconductDateTo: toDateInput(s.MisconductDateTo),
+            scheduleName: notKnown ? 'Not Known' : '',
+            partLabel: '',
+            itemLabel: '',
+            isNotKnown: notKnown ? 1 : 0,
+          };
+        });
         setScheduleList(scheds);
         resolveScheduleLabels(scheds);
         if (d.StateID) loadCities(d.StateID, setCities);
@@ -655,12 +691,19 @@ export default function FileComplaint({ informationMode = false }) {
 
   const onScheduleChange = async (e) => {
     const v = e.target.value;
-    setScheduleItem({ ...scheduleItem, schedule: v, partNo: '', itemNo: '' });
-    if (v) {
-      const r = await api.get(`/masters/10?option1=${v}`);
-      setParts(r.data);
-    } else setParts([]);
+    const notKnown = v === NOT_KNOWN_SCHEDULE;
+    setScheduleItem({
+      schedule: v,
+      partNo: notKnown ? NOT_KNOWN_SCHEDULE : '',
+      itemNo: notKnown ? NOT_KNOWN_SCHEDULE : '',
+      misconductDate: '',
+      misconductDateFrom: '',
+      misconductDateTo: '',
+    });
     setItems([]);
+    if (!v || notKnown) { setParts([]); return; }
+    const r = await api.get(`/masters/10?option1=${v}`);
+    setParts(r.data);
   };
 
   const onPartChange = async (e) => {
@@ -866,8 +909,8 @@ export default function FileComplaint({ informationMode = false }) {
   };
 
   const onPersonAdd = () => {
-    if (!personName || !personMobile || !personEmail) { popup.warning('Please fill all person fields'); return; }
-    if (!isValidName(personName)) { popup.warning('Please enter a valid Name of Person (letters only)'); return; }
+    if (!personMobile || !personEmail) { popup.warning('Please enter the person mobile number and email ID'); return; }
+    if (personName && !isValidName(personName)) { popup.warning('Please enter a valid Name of Person (letters only)'); return; }
     if (!isValidMobile(personMobile, '91')) { popup.warning('Please enter valid 10-digit mobile number (starting 6-9)'); return; }
     if (!isValidEmail(personEmail)) { popup.warning('Please enter valid email ID'); return; }
     setPersons([...persons, { personName: personName.trim(), personMobile, personEmail: personEmail.trim() }]);
@@ -876,34 +919,59 @@ export default function FileComplaint({ informationMode = false }) {
 
   const onScheduleAdd = () => {
     const { schedule, partNo, itemNo, misconductDate, misconductDateFrom, misconductDateTo } = scheduleItem;
-    if (!schedule || !partNo || !itemNo) { popup.warning('Please select Schedule Number, Part Number and Item Number'); return; }
-    if (!misconductDateFrom) { popup.warning('Please select Misconduct Period Date From'); return; }
-    if (!misconductDateTo) { popup.warning('Please select Misconduct Period Date To'); return; }
-    if (!isDateRangeOk(misconductDateFrom, misconductDateTo)) {
+    const notKnown = schedule === NOT_KNOWN_SCHEDULE;
+    if (!schedule) { popup.warning('Please select Schedule Number'); return; }
+    if (!notKnown && (!partNo || !itemNo)) { popup.warning('Please select Part Number and Item Number'); return; }
+    if (!notKnown && misconductDateFrom && misconductDateTo && !isDateRangeOk(misconductDateFrom, misconductDateTo)) {
       popup.warning('Misconduct Period Date To must be on or after Date From');
       return;
     }
-    if (misconductDate && misconductDateFrom && misconductDateTo
+    if (!notKnown && misconductDate && misconductDateFrom && misconductDateTo
       && !(new Date(misconductDateFrom) <= new Date(misconductDate) && new Date(misconductDate) <= new Date(misconductDateTo))) {
       popup.warning('Misconduct Date must lie within the Misconduct Period (From - To)');
       return;
     }
-    const schName = schedules.find((s) => String(s.value) === schedule)?.label || schedule;
-    const partLabel = parts.find((p) => String(p.value) === partNo)?.label || partNo;
-    const itemLabel = items.find((i) => String(i.value) === itemNo)?.label || itemNo;
+    const schName = notKnown ? 'Not Known' : (schedules.find((s) => String(s.value) === schedule)?.label || schedule);
+    const partLabel = notKnown ? '' : (parts.find((p) => String(p.value) === partNo)?.label || partNo);
+    const itemLabel = notKnown ? '' : (items.find((i) => String(i.value) === itemNo)?.label || itemNo);
     const exists = scheduleList.find((s) => s.schedule === schedule && s.partNo === partNo && s.itemNo === itemNo);
     if (exists) { popup.warning('Selected Schedule already Exists'); return; }
     setScheduleList([...scheduleList, {
-      schedule, partNo, itemNo, misconductDate,
-      misconductDateTo: misconductDateTo || null, misconductDateFrom: misconductDateFrom || null,
+      schedule: notKnown ? null : schedule,
+      partNo: notKnown ? null : partNo,
+      itemNo: notKnown ? null : itemNo,
+      misconductDate: notKnown ? '' : misconductDate,
+      misconductDateTo: notKnown ? null : (misconductDateTo || null),
+      misconductDateFrom: notKnown ? null : (misconductDateFrom || null),
       scheduleName: schName, partLabel, itemLabel,
+      isNotKnown: notKnown ? 1 : 0,
     }]);
     setScheduleItem({ schedule: '', partNo: '', itemNo: '', misconductDate: '', misconductDateFrom: '', misconductDateTo: '' });
   };
 
-  const onDocAdd = (path, name) => {
+  const onDocAdd = (path, name, size = 0) => {
     if (!docName) { popup.warning('Please enter Document/Evidence Name'); return; }
-    setDocs([...docs, { documentId: docName, docUrl: path, fileName: name }]);
+    const totalSize = docs.reduce((sum, d) => sum + (Number(d.size) || 0), 0) + (Number(size) || 0);
+    if (totalSize > MAX_DOC_BYTES) {
+      popup.warning('Total uploaded document size should be less than 150 MB. You can add remaining documents later using the Additional Document option.');
+      return;
+    }
+    setDocs([...docs, { documentId: docName.trim(), docUrl: path, fileName: name, size: Number(size) || 0 }]);
+    setDocName('');
+  };
+
+  const onDocsAddMany = (uploaded) => {
+    if (!docName) { popup.warning('Please enter Document/Evidence Name'); return; }
+    const current = docs.reduce((sum, d) => sum + (Number(d.size) || 0), 0);
+    const incoming = (uploaded || []).reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+    if (current + incoming > MAX_DOC_BYTES) {
+      popup.warning('Total uploaded document size should be less than 150 MB. You can add remaining documents later using the Additional Document option.');
+      return;
+    }
+    setDocs([
+      ...docs,
+      ...(uploaded || []).map((f) => ({ documentId: docName.trim(), docUrl: f.path, fileName: f.name, size: Number(f.size) || 0 })),
+    ]);
     setDocName('');
   };
 
@@ -948,14 +1016,14 @@ export default function FileComplaint({ informationMode = false }) {
   const validate = () => {
     if (!form.compTypeId) return 'Please select Type of Complaint';
     const ctLabel = compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
-    if (isSubSO && !String(form.compMembershipNo || '').trim()) return 'Please enter Complainant Membership No';
+    if (!isInformant && complainantIsIcaiMember === 'yes' && isSubSO && !String(form.compMembershipNo || '').trim()) return 'Please enter Complainant Membership No';
     // Regulator details are not required for now.
     // if (GOV_COMP_TYPE_LABELS.includes(ctLabel)) {
     //   if (!form.regulatorName) return 'Please enter Regulator Name';
     // }
     if (!form.name) return 'Please enter Name';
     if (!isValidName(form.name)) return 'Please enter a valid Name (letters, spaces, dots, hyphens only)';
-    if (isSubSO && form.compMembershipNo && !/^[A-Za-z0-9-]{5,20}$/.test(String(form.compMembershipNo).trim())) {
+    if (!isInformant && complainantIsIcaiMember === 'yes' && form.compMembershipNo && !/^[A-Za-z0-9-]{5,20}$/.test(String(form.compMembershipNo).trim())) {
       return 'Please enter a valid Complainant Membership No (5-20 letters/digits)';
     }
     if (!form.email) return 'Please enter Email ID';
@@ -1005,14 +1073,13 @@ export default function FileComplaint({ informationMode = false }) {
     if (!/^[A-Za-z0-9-]{1,20}$/.test(String(form.firmNo).trim())) return 'Please enter a valid Firm No (letters/digits)';
     if (!form.nameOfFirm) return 'Please enter Name of Firm';
     if (!isValidFirmName(form.nameOfFirm)) return 'Please enter a valid Name of Firm';
-      if (!form.resMobile) return 'Please enter Respondent Mobile No';
-      if (!isValidMobile(form.resMobile, form.resCountryCode)) {
-        return String(form.resCountryCode) === '91'
-          ? 'Please enter a valid 10-digit Respondent Mobile No (starting 6-9)'
-          : 'Please enter a valid Respondent Mobile No';
-      }
       if (!form.resEmail) return 'Please enter Firm Email ID';
       if (!isValidEmail(form.resEmail)) return 'Please enter a valid Firm Email ID';
+      if (form.resMobile && !isValidMobile(form.resMobile, form.resCountryCode)) {
+        return String(form.resCountryCode) === '91'
+          ? 'Please enter a valid 10-digit Mobile No (starting 6-9)'
+          : 'Please enter a valid Mobile No';
+      }
       if (!form.resProfessionalAddress) return 'Please enter Professional Address';
       if (!form.resCommunicationAddress) return 'Please enter Communication Address';
       if (!form.firmProfStateId) return 'Please select Professional State';
@@ -1023,9 +1090,6 @@ export default function FileComplaint({ informationMode = false }) {
 
     if (!form.briefAttachment && !String(form.briefStatement || '').trim()) {
       return 'Please upload Brief Fact Statement or enter a remark';
-    }
-    if (!form.misconductAttachment && !String(form.particularMisconduct || '').trim()) {
-      return 'Please upload Particular of Misconduct or enter a remark';
     }
     if (scheduleList.length === 0) return 'Please add at least one allegation / misconduct';
 
@@ -1046,7 +1110,6 @@ export default function FileComplaint({ informationMode = false }) {
       if (form.gstinNo && !isValidGstin(form.gstinNo)) return 'Please enter a valid GSTIN (15 characters, e.g., 22AAAAA0000A1Z5)';
       if (!form.paymentDetails) return 'Please enter Payment Details Like DD';
     }
-    if (docs.length === 0) return 'Please provide at least one document/evidence';
     if (!String(form.verificationDate || '').trim()) return 'Please enter Verification Date';
     if (!isSubSO && !isInformant && isFutureDate(form.verificationDate)) return 'Verification Date cannot be in the future';
     if (!String(form.verificationPlace || '').trim()) return 'Please enter Verification Place';
@@ -1054,8 +1117,10 @@ export default function FileComplaint({ informationMode = false }) {
   };
 
   const handleSubmit = async (preview = false) => {
-    const vErr = validate();
-    if (vErr) { popup.error(vErr); return; }
+    if (!preview) {
+      const vErr = validate();
+      if (vErr) { popup.error(vErr); return; }
+    }
     setBusy(true);
     try {
       const T = (v) => String(v ?? '').trim();
@@ -1075,6 +1140,9 @@ export default function FileComplaint({ informationMode = false }) {
         resCommunicationAddress: T(form.resCommunicationAddress),
         transRefNo: T(form.transRefNo), instrumentNo: T(form.instrumentNo),
         gstinNo: T(form.gstinNo), paymentDetails: T(form.paymentDetails),
+        briefStatement: T(form.briefStatement),
+        briefAttachment: form.briefAttachment,
+        particularMisconduct: T(form.briefStatement) || T(form.particularMisconduct),
         regulatorName: T(form.regulatorName), regulatorDesignation: T(form.regulatorDesignation),
         resStateName: form.resRStateName,
         resCityName: form.resRCityName,
@@ -1096,11 +1164,9 @@ export default function FileComplaint({ informationMode = false }) {
       for (const k of ['stateId', 'cityId', 'resStateId', 'resCityId', 'firmProfStateId', 'firmProfCityId']) {
         payload[k] = /^\d+$/.test(String(payload[k] || '').trim()) ? String(payload[k]).trim() : '';
       }
-      // Preview is stored as a draft only. The complaint is not treated as
-      // submitted and is not auto-assigned to an SO until Submit is clicked.
-      // Offline complaints are always submitted in one step (no draft) because
-      // the complainant login is created during submission.
-      const saveAsDraft = preview && !isSubSO && !isInformant;
+      // Preview is stored as a draft only. Online complaints wait for the hard
+      // copy, and offline complaints create the complainant login on submit.
+      const saveAsDraft = preview && !isInformant;
       const savePayload = { ...payload, isDraft: saveAsDraft };
       let data;
       if (isEdit) {
@@ -1117,9 +1183,23 @@ export default function FileComplaint({ informationMode = false }) {
         }
       } else {
         if (isEdit) {
-          popup.success(isDraftComplaint
-            ? `Complaint ${data.CompNo || editId} submitted successfully`
-            : 'Complaint updated and sent to SO successfully');
+          if (isSubSO && isDraftComplaint) {
+            popup.success(
+              `Offline complaint ${data.CompNo || editId} submitted. ` +
+              (data.ComplainantLoginCreated
+                ? `A complainant login was created for ${data.ComplainantEmail}` +
+                  (data.ComplainantOtpEmailSent
+                    ? ' and the OTP has been emailed.'
+                    : '; the OTP email could not be sent, so the complainant can request one from the login page.')
+                : `The existing complainant login (${data.ComplainantEmail}) can now view this case.`)
+            );
+          } else if (data.HardCopyPending) {
+            popup.success(`Complaint ${data.CompNo} submitted. Please send the signed hard copy to the Disciplinary Directorate.`);
+          } else {
+            popup.success(isDraftComplaint
+              ? `Complaint ${data.CompNo || editId} submitted successfully`
+              : 'Complaint updated and sent to SO successfully');
+          }
           navigate(`/complaints/${data.CompID || editId}`);
         } else if (isInformant) {
           popup.success(`Information ${data.CompNo} submitted and forwarded to the Info SO.`);
@@ -1134,6 +1214,9 @@ export default function FileComplaint({ informationMode = false }) {
                   : '; the OTP email could not be sent, so the complainant can request one from the login page.')
               : `The existing complainant login (${data.ComplainantEmail}) can now view this case.`)
           );
+          navigate(`/complaints/${data.CompID}`);
+        } else if (data.HardCopyPending) {
+          popup.success(`Complaint ${data.CompNo} filed successfully. Please send the signed hard copy to the Disciplinary Directorate.`);
           navigate(`/complaints/${data.CompID}`);
         } else {
           popup.success(`Complaint ${data.CompNo} filed successfully`);
@@ -1215,7 +1298,7 @@ export default function FileComplaint({ informationMode = false }) {
                 ? 'Draft Complaint'
                 : isEdit
                   ? 'Edit Complaint'
-                  : isSubSO ? 'Register Offline Complaint' : 'Register New Complaint')}
+                  : isSubSO ? 'File Offline Complaint' : 'File New Complaint')}
             {!isInformant && <span className="fw-bold ms-2" style={{ fontSize: '0.99rem' }}>(FORM {formType})</span>}
           </h4>
           {isInformant
@@ -1265,7 +1348,7 @@ export default function FileComplaint({ informationMode = false }) {
                   </select>
                 </div>
                 <div className="col-md-4">
-                  <label className="form-label">Name of Regulator *</label>
+                  <label className="form-label">Name of Regulator<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.regulatorName} onChange={set('regulatorName')} />
                 </div>
                 <div className="col-md-4">
@@ -1280,12 +1363,12 @@ export default function FileComplaint({ informationMode = false }) {
               </>
             )}
             */}
-            {isSubSO && (
+            {!isInformant && (
               <div className="col-12">
                 <div className="border rounded bg-light p-3">
                   <div className="row g-2 mb-3">
                     <div className="col-12">
-                      <label className="form-label fw-semibold mb-1">Is the complainant an ICAI member? *</label>
+                      <label className="form-label fw-semibold mb-1">Is the complainant an ICAI member?<span className="req-asterisk"> *</span></label>
                       <div className="radio-card-list">
                         <label className="radio-card">
                           <input
@@ -1305,7 +1388,10 @@ export default function FileComplaint({ informationMode = false }) {
                             name="complainantIsIcaiMember"
                             value="no"
                             checked={complainantIsIcaiMember === 'no'}
-                            onChange={() => setComplainantIsIcaiMember('no')}
+                            onChange={() => {
+                              setComplainantIsIcaiMember('no');
+                              setForm((f) => ({ ...f, compMembershipNo: '' }));
+                            }}
                           />
                           <span className="radio-card-label">No</span>
                         </label>
@@ -1321,57 +1407,52 @@ export default function FileComplaint({ informationMode = false }) {
                           maxLength={20}
                           value={form.compMembershipNo}
                           onChange={set('compMembershipNo')}
+                          readOnly={!isSubSO && !!user?.MembershipNo}
                           placeholder="ICAI membership no"
                         />
                       </div>
-                      <div className="col-6 col-md-2">
-                        <label className="form-label mb-1">CAPTCHA</label>
-                        <div className="d-flex align-items-center border rounded bg-white px-2" style={{ height: 38 }}>
-                          {compCaptcha
-                            ? <img src={compCaptcha.image} alt="CAPTCHA" height={30} style={{ cursor: 'pointer', maxWidth: '100%' }} onClick={loadCompCaptcha} title="Click to refresh" />
-                            : <button className="btn btn-link btn-sm p-0" onClick={loadCompCaptcha} type="button">Load CAPTCHA</button>}
-                        </div>
-                      </div>
-                      <div className="col-6 col-md-2">
-                        <label className="form-label mb-1">Enter CAPTCHA</label>
-                        <input
-                          className="form-control"
-                          value={compCaptchaAnswer}
-                          onChange={(e) => setCompCaptchaAnswer(e.target.value)}
-                          placeholder="Enter code"
-                        />
-                      </div>
-                      <div className="col-6 col-md-2">
-                        <label className="form-label mb-1 d-none d-md-block">&nbsp;</label>
-                        <button className="btn btn-outline-secondary w-100" style={{ height: 38 }} onClick={loadCompCaptcha} type="button" title="Refresh CAPTCHA">
-                          <i className="bi bi-arrow-clockwise me-1"></i>Refresh
-                        </button>
-                      </div>
-                      <div className="col-6 col-md-3">
-                        <label className="form-label mb-1 d-none d-md-block">&nbsp;</label>
-                        <button type="button" className="btn btn-primary w-100" style={{ height: 38 }} disabled={compLookupBusy} onClick={onGetComplainantDetails}>
-                          {compLookupBusy ? <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" /> : <i className="bi bi-search me-1" />}
-                          Get Details
-                        </button>
-                      </div>
+                      {isSubSO && (
+                        <>
+                          <div className="col-6 col-md-2">
+                            <label className="form-label mb-1">CAPTCHA</label>
+                            <div className="d-flex align-items-center border rounded bg-white px-2" style={{ height: 38 }}>
+                              {compCaptcha
+                                ? <img src={compCaptcha.image} alt="CAPTCHA" height={30} style={{ cursor: 'pointer', maxWidth: '100%' }} onClick={loadCompCaptcha} title="Click to refresh" />
+                                : <button className="btn btn-link btn-sm p-0" onClick={loadCompCaptcha} type="button">Load CAPTCHA</button>}
+                            </div>
+                          </div>
+                          <div className="col-6 col-md-2">
+                            <label className="form-label mb-1">Enter CAPTCHA</label>
+                            <input
+                              className="form-control"
+                              value={compCaptchaAnswer}
+                              onChange={(e) => setCompCaptchaAnswer(e.target.value)}
+                              placeholder="Enter code"
+                            />
+                          </div>
+                          <div className="col-6 col-md-2">
+                            <label className="form-label mb-1 d-none d-md-block">&nbsp;</label>
+                            <button className="btn btn-outline-secondary w-100" style={{ height: 38 }} onClick={loadCompCaptcha} type="button" title="Refresh CAPTCHA">
+                              <i className="bi bi-arrow-clockwise me-1"></i>Refresh
+                            </button>
+                          </div>
+                          <div className="col-6 col-md-3">
+                            <label className="form-label mb-1 d-none d-md-block">&nbsp;</label>
+                            <button type="button" className="btn btn-primary w-100" style={{ height: 38 }} disabled={compLookupBusy} onClick={onGetComplainantDetails}>
+                              {compLookupBusy ? <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" /> : <i className="bi bi-search me-1" />}
+                              Get Details
+                            </button>
+                          </div>
+                        </>
+                      )}
                       <div className="col-12">
-                        <div className="form-text mt-0">Enter ICAI membership number and CAPTCHA to fetch complainant details.</div>
+                        <div className="form-text mt-0">{isSubSO ? 'Enter ICAI membership number and CAPTCHA to fetch complainant details.' : 'Membership number is required for ICAI member complainants.'}</div>
                       </div>
                     </div>
                   ) : (
                     <div className="row g-2 align-items-end">
-                      <div className="col-12 col-md-4">
-                        <label className="form-label mb-1">Complainant Membership No. (manual entry) *</label>
-                        <input
-                          className="form-control"
-                          maxLength={20}
-                          value={form.compMembershipNo}
-                          onChange={set('compMembershipNo')}
-                          placeholder="Enter membership no"
-                        />
-                      </div>
                       <div className="col-12">
-                        <div className="form-text mt-0">Enter all complainant details manually below, including the membership number.</div>
+                        <div className="form-text mt-0">Membership Number is not required for a Non-Member complainant.</div>
                       </div>
                     </div>
                   )}
@@ -1379,21 +1460,21 @@ export default function FileComplaint({ informationMode = false }) {
               </div>
             )}
             <div className="col-md-4">
-              <label className="form-label">Name *</label>
+              <label className="form-label">Name<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.name} onChange={set('name')} readOnly={!isDD && !isSubSO} />
             </div>
             <div className="col-md-4">
-              <label className="form-label">Email ID *</label>
+              <label className="form-label">Email ID<span className="req-asterisk"> *</span></label>
               <input type="email" className="form-control" maxLength={100} value={form.email} onChange={set('email')} readOnly={!isDD && !isSubSO} />
             </div>
             <div className="col-md-2">
-              <label className="form-label">Country Code *</label>
+              <label className="form-label">Country Code<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.countryCode} onChange={set('countryCode')}>
                 {CCODES.map((c) => <option key={c} value={c}>+{c}</option>)}
               </select>
             </div>
             <div className="col-md-3">
-              <label className="form-label">Mobile No *</label>
+              <label className="form-label">Mobile No<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.mobile} onChange={set('mobile')} readOnly={!isDD && !isSubSO} inputMode="numeric" maxLength={String(form.countryCode) === '91' ? 10 : 15} />
             </div>
             <div className="col-md-2">
@@ -1405,11 +1486,11 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" maxLength={8} value={form.landlineNo} onChange={set('landlineNo')} inputMode="numeric" />
             </div>
             <div className="col-md-6">
-              <label className="form-label">Flat, House no., Building, Company, Apartment *</label>
+              <label className="form-label">Flat, House no., Building, Company, Apartment<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.address} onChange={set('address')} />
             </div>
             <div className="col-md-6">
-              <label className="form-label">Area, Street, Sector, Village *</label>
+              <label className="form-label">Area, Street, Sector, Village<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.area} onChange={set('area')} />
             </div>
             <div className="col-md-4">
@@ -1417,36 +1498,36 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" value={form.landmark} onChange={set('landmark')} />
             </div>
             <div className="col-md-3">
-              <label className="form-label">State *</label>
+              <label className="form-label">State<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.stateId} onChange={onStateChange}>
                 <option value="">--Select--</option>
                 {states.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>
             <div className="col-md-3">
-              <label className="form-label">City *</label>
+              <label className="form-label">City<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.cityId} onChange={set('cityId')} disabled={!form.stateId}>
                 <option value="">--Select--</option>
                 {cities.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
             </div>
             <div className="col-md-2">
-              <label className="form-label">Pincode *</label>
+              <label className="form-label">Pincode<span className="req-asterisk"> *</span></label>
               <input className="form-control" maxLength={6} value={form.pincode} onChange={set('pincode')} inputMode="numeric" />
             </div>
             <div className="col-md-2">
-              <label className="form-label">Region *</label>
+              <label className="form-label">Region<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.complainantRegion || ''} readOnly />
             </div>
             <div className="col-md-4">
-              <label className="form-label">Identity Type *</label>
+              <label className="form-label">Identity Type<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.identityType} onChange={set('identityType')}>
                 <option value="">-- Select Identity --</option>
                 {IDENTITY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
             <div className="col-md-4">
-              <label className="form-label">Identity Number *</label>
+              <label className="form-label">Identity Number<span className="req-asterisk"> *</span></label>
               <input
                 className="form-control"
                 maxLength={30}
@@ -1501,18 +1582,18 @@ export default function FileComplaint({ informationMode = false }) {
           {form.resType === 'firm' ? (
             <div className="row g-3 mb-3">
               <div className="col-md-4">
-                <label className="form-label">Firm No *</label>
+                <label className="form-label">Firm No<span className="req-asterisk"> *</span></label>
                 <input className="form-control" value={form.firmNo} onChange={set('firmNo')} />
               </div>
               <div className="col-md-4">
-                <label className="form-label">Name of Firm *</label>
+                <label className="form-label">Name of Firm<span className="req-asterisk"> *</span></label>
                 <input className="form-control" value={form.nameOfFirm} onChange={set('nameOfFirm')} />
               </div>
             </div>
           ) : (
             <div className="row g-3 mb-3">
               <div className="col-md-3">
-                <label className="form-label">Membership Number *</label>
+                <label className="form-label">Membership Number<span className="req-asterisk"> *</span></label>
                 <input className="form-control" maxLength={20} value={memberRegNo} onChange={(e) => setMemberRegNo(sanitizeAlphaNumUpper(e.target.value, 20))} />
                 <small className="text-muted" style={{ fontSize: 11 }}>Please add prefix '0' (Zero) If membership no is less than 6 digit.</small>
               </div>
@@ -1547,32 +1628,48 @@ export default function FileComplaint({ informationMode = false }) {
           )}
 
           <div className="row g-3">
-            <div className="col-md-3">
-              <label className="form-label">Name</label>
-              <input className="form-control" value={form.resName} onChange={set('resName')} />
-            </div>
-            <div className="col-md-3">
-              <label className="form-label">Country Code</label>
-              <select className="form-select" value={form.resCountryCode} onChange={set('resCountryCode')}>
-                {CCODES.map((c) => <option key={c} value={c}>+{c}</option>)}
-              </select>
-            </div>
-            <div className="col-md-3">
-              <label className="form-label">Mobile No *</label>
-              <input className="form-control" value={form.resMobile} onChange={set('resMobile')} inputMode="numeric" maxLength={String(form.resCountryCode) === '91' ? 10 : 15} />
-            </div>
-            <div className="col-md-1">
-              <label className="form-label">STD Code</label>
-              <input className="form-control" maxLength={4} value={form.resStdCode} onChange={set('resStdCode')} inputMode="numeric" />
-            </div>
-            <div className="col-md-2">
-              <label className="form-label">Landline No</label>
-              <input className="form-control" maxLength={8} value={form.resLandlineNo} onChange={set('resLandlineNo')} inputMode="numeric" />
-            </div>
-            <div className="col-md-4">
-              <label className="form-label">{form.resType === 'firm' ? 'Firm Email ID *' : 'Email ID'}</label>
-              <input type="email" className="form-control" maxLength={100} value={form.resEmail} onChange={set('resEmail')} />
-            </div>
+            {form.resType === 'member' && (
+              <>
+                <div className="col-md-3">
+                  <label className="form-label">Name</label>
+                  <input className="form-control" value={form.resName} onChange={set('resName')} />
+                </div>
+                <div className="col-md-2">
+                  <label className="form-label">Country Code</label>
+                  <select className="form-select" value={form.resCountryCode} onChange={set('resCountryCode')}>
+                    {CCODES.map((c) => <option key={c} value={c}>+{c}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label">Mobile No<span className="req-asterisk"> *</span></label>
+                  <input className="form-control" value={form.resMobile} onChange={set('resMobile')} inputMode="numeric" maxLength={String(form.resCountryCode) === '91' ? 10 : 15} />
+                </div>
+                <div className="col-md-1">
+                  <label className="form-label">STD Code</label>
+                  <input className="form-control" maxLength={4} value={form.resStdCode} onChange={set('resStdCode')} inputMode="numeric" />
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label">Landline No</label>
+                  <input className="form-control" maxLength={8} value={form.resLandlineNo} onChange={set('resLandlineNo')} inputMode="numeric" />
+                </div>
+                <div className="col-md-4">
+                  <label className="form-label">Email ID</label>
+                  <input type="email" className="form-control" maxLength={100} value={form.resEmail} onChange={set('resEmail')} />
+                </div>
+              </>
+            )}
+            {form.resType === 'firm' && (
+              <>
+                <div className="col-md-6">
+                  <label className="form-label">Mobile No</label>
+                  <input className="form-control" value={form.resMobile} onChange={set('resMobile')} inputMode="numeric" maxLength={10} />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label">Firm Email ID<span className="req-asterisk"> *</span></label>
+                  <input type="email" className="form-control" maxLength={100} value={form.resEmail} onChange={set('resEmail')} />
+                </div>
+              </>
+            )}
           </div>
 
           <div className="row g-3 mb-3">
@@ -1580,43 +1677,43 @@ export default function FileComplaint({ informationMode = false }) {
               <h6 className="text-primary mb-0">Professional Address</h6>
             </div>
             <div className="col-md-6">
-              <label className="form-label">Professional Address *</label>
+              <label className="form-label">Professional Address<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.resProfessionalAddress} onChange={set('resProfessionalAddress')} />
             </div>
 
             {form.resType === 'firm' ? (
               <>
                 <div className="col-md-2">
-                  <label className="form-label">Professional State *</label>
+                  <label className="form-label">Professional State<span className="req-asterisk"> *</span></label>
                   <select className="form-select" value={form.firmProfStateId} onChange={onProfStateChange}>
                     <option value="">--Select--</option>
                     {profStates.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                   </select>
                 </div>
                 <div className="col-md-2">
-                  <label className="form-label">Professional City *</label>
+                  <label className="form-label">Professional City<span className="req-asterisk"> *</span></label>
                   <select className="form-select" value={form.firmProfCityId} onChange={set('firmProfCityId')} disabled={!form.firmProfStateId}>
                     <option value="">--Select--</option>
                     {profCities.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
                 </div>
                 <div className="col-md-2">
-                  <label className="form-label">Professional Region *</label>
+                  <label className="form-label">Professional Region<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.resRegion || ''} readOnly />
                 </div>
               </>
             ) : (
               <>
                 <div className="col-md-2">
-                  <label className="form-label">Professional State *</label>
+                  <label className="form-label">Professional State<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.resRStateName || ''} readOnly />
                 </div>
                 <div className="col-md-2">
-                  <label className="form-label">Professional City *</label>
+                  <label className="form-label">Professional City<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.resRCityName || ''} readOnly />
                 </div>
                 <div className="col-md-2">
-                  <label className="form-label">Professional Region *</label>
+                  <label className="form-label">Professional Region<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.resRegion || ''} readOnly />
                 </div>
               </>
@@ -1633,18 +1730,18 @@ export default function FileComplaint({ informationMode = false }) {
               <h6 className="text-primary mb-0">Communication Address</h6>
             </div>
             <div className="col-md-6">
-              <label className="form-label">Communication Address *</label>
+              <label className="form-label">Communication Address<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.resCommunicationAddress} onChange={set('resCommunicationAddress')} />
             </div>
             <div className="col-md-2">
-              <label className="form-label">Communication State *</label>
+              <label className="form-label">Communication State<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.resStateId} onChange={onCommStateChange}>
                 <option value="">--Select--</option>
                 {commStates.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>
             <div className="col-md-2">
-              <label className="form-label">Communication City *</label>
+              <label className="form-label">Communication City<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.resCityId} onChange={set('resCityId')} disabled={!form.resStateId}>
                 <option value="">--Select--</option>
                 {commCities.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
@@ -1667,28 +1764,14 @@ export default function FileComplaint({ informationMode = false }) {
               <div className="small text-muted mb-2">
                 <span className="text-danger">*</span> Enter a remark or upload a file (at least one is mandatory; both are allowed).
               </div>
-              <label className="form-label">Brief Fact Statement (Remark)</label>
+              <label className="form-label">Brief Fact Statement / Particular of Misconduct</label>
               <textarea className="form-control" rows={6} value={form.briefStatement}
                 onChange={(e) => setForm({ ...form, briefStatement: e.target.value })}
-                placeholder="Enter remark for Brief Fact Statement" />
+                placeholder="Enter brief fact statement / particulars of misconduct" />
               <div className="mt-3">
-                <FileUploadInput label="Brief Fact Statement (Upload File)" hint={`Uploaded with duly signed.\n${PDF_HINT}`}
+                <FileUploadInput label="Brief Fact Statement / Particular of Misconduct (Upload File)" hint={`Uploaded with duly signed.\n${PDF_HINT}`}
                   accept=".pdf" sizeMB={10}
                   current={form.briefAttachment} onUpload={(path) => setForm({ ...form, briefAttachment: path })} />
-              </div>
-            </div>
-            <div className="col-12">
-              <div className="small text-muted mb-2">
-                <span className="text-danger">*</span> Enter a remark or upload a file (at least one is mandatory; both are allowed).
-              </div>
-              <label className="form-label">Particular of Misconduct (Remark)</label>
-              <textarea className="form-control" rows={6} value={form.particularMisconduct}
-                onChange={(e) => setForm({ ...form, particularMisconduct: e.target.value })}
-                placeholder="Enter remark for Particular of Misconduct" />
-              <div className="mt-3">
-                <FileUploadInput label="Particular of Misconduct (Upload File)" hint={`Uploaded with duly signed.\n${PDF_HINT}`}
-                  accept=".pdf" sizeMB={10}
-                  current={form.misconductAttachment} onUpload={(path) => setForm({ ...form, misconductAttachment: path })} />
               </div>
             </div>
           </div>
@@ -1701,15 +1784,15 @@ export default function FileComplaint({ informationMode = false }) {
         <div className="card-body">
           <div className="row g-3 mb-2">
             <div className="col-md-3">
-              <label className="form-label">Name of Person</label>
+              <label className="form-label">Name of Person (Optional)</label>
               <input className="form-control" value={personName} onChange={(e) => setPersonName(e.target.value)} />
             </div>
             <div className="col-md-3">
-              <label className="form-label">Mobile No.</label>
+              <label className="form-label">Mobile No.<span className="req-asterisk"> *</span></label>
               <input className="form-control" maxLength={10} inputMode="numeric" value={personMobile} onChange={(e) => setPersonMobile(sanitizeDigits(e.target.value, 15))} />
             </div>
             <div className="col-md-3">
-              <label className="form-label">Email ID</label>
+              <label className="form-label">Email ID<span className="req-asterisk"> *</span></label>
               <input type="email" className="form-control" maxLength={100} value={personEmail} onChange={(e) => setPersonEmail(e.target.value.trim())} />
             </div>
             <div className="col-md-3 d-flex align-items-end">
@@ -1739,40 +1822,49 @@ export default function FileComplaint({ informationMode = false }) {
         <div className="card-body">
           <div className="row g-3 mb-2">
             <div className="col-md-3">
-              <label className="form-label">Schedule Number *</label>
+              <label className="form-label">Schedule Number<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={scheduleItem.schedule} onChange={onScheduleChange}>
                 <option value="">--Select--</option>
+                <option value={NOT_KNOWN_SCHEDULE}>Not Known</option>
                 {schedules.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </div>
-            <div className="col-md-3">
-              <label className="form-label">Part Number *</label>
-              <select className="form-select" value={scheduleItem.partNo} onChange={onPartChange} disabled={!scheduleItem.schedule}>
-                <option value="">--Select--</option>
-                {parts.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-              </select>
-            </div>
-            <div className="col-md-3">
-              <label className="form-label">Item No *</label>
-              <select className="form-select" value={scheduleItem.itemNo} onChange={(e) => setScheduleItem({ ...scheduleItem, itemNo: e.target.value })} disabled={!scheduleItem.partNo}>
-                <option value="">--Select--</option>
-                {items.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
-              </select>
-            </div>
-            <div className="col-md-3">
-              <label className="form-label">Misconduct Date</label>
-              <input type="date" className="form-control" value={scheduleItem.misconductDate} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDate: e.target.value })} />
-            </div>
+            {scheduleItem.schedule !== NOT_KNOWN_SCHEDULE && (
+              <>
+                <div className="col-md-3">
+                  <label className="form-label">Part Number<span className="req-asterisk"> *</span></label>
+                  <select className="form-select" value={scheduleItem.partNo} onChange={onPartChange} disabled={!scheduleItem.schedule}>
+                    <option value="">--Select--</option>
+                    {parts.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label">Item No<span className="req-asterisk"> *</span></label>
+                  <select className="form-select" value={scheduleItem.itemNo} onChange={(e) => setScheduleItem({ ...scheduleItem, itemNo: e.target.value })} disabled={!scheduleItem.partNo}>
+                    <option value="">--Select--</option>
+                    {items.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label">Misconduct Date</label>
+                  <input type="date" className="form-control" value={scheduleItem.misconductDate} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDate: e.target.value })} />
+                </div>
+              </>
+            )}
           </div>
           <div className="row g-3">
-            <div className="col-md-3">
-              <label className="form-label">Misconduct Period Date From *</label>
-              <input type="date" className="form-control" value={scheduleItem.misconductDateFrom} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateFrom: e.target.value })} />
-            </div>
-            <div className="col-md-3">
-              <label className="form-label">Misconduct Period Date To *</label>
-              <input type="date" className="form-control" value={scheduleItem.misconductDateTo} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateTo: e.target.value })} />
-            </div>
+            {scheduleItem.schedule !== NOT_KNOWN_SCHEDULE && (
+              <>
+                <div className="col-md-3">
+                  <label className="form-label">Misconduct Period Date From</label>
+                  <input type="date" className="form-control" value={scheduleItem.misconductDateFrom} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateFrom: e.target.value })} />
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label">Misconduct Period Date To</label>
+                  <input type="date" className="form-control" value={scheduleItem.misconductDateTo} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateTo: e.target.value })} />
+                </div>
+              </>
+            )}
             <div className="col-md-3 d-flex align-items-end">
               <button className="btn btn-success btn-sm" onClick={onScheduleAdd} type="button"><i className="bi bi-plus-circle me-1"></i>Save</button>
             </div>
@@ -1821,18 +1913,18 @@ export default function FileComplaint({ informationMode = false }) {
           ) : (
             <div className="row g-3">
               <div className="col-md-3">
-                <label className="form-label">Mode of Payment *</label>
+                <label className="form-label">Mode of Payment<span className="req-asterisk"> *</span></label>
                 <select className="form-select" value={form.paymentMode} onChange={set('paymentMode')}>
                   <option value="">--Select--</option>
                   {paymentModes.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </div>
               <div className="col-md-3">
-                <label className="form-label">Payment Date *</label>
+                <label className="form-label">Payment Date<span className="req-asterisk"> *</span></label>
                 <input type="date" className="form-control" value={form.paymentDate} onChange={set('paymentDate')} />
               </div>
               <div className="col-md-3">
-                <label className="form-label">Transaction Reference No *</label>
+                <label className="form-label">Transaction Reference No<span className="req-asterisk"> *</span></label>
                 <input className="form-control" value={form.transRefNo} onChange={set('transRefNo')} />
               </div>
               <div className="col-md-3">
@@ -1840,15 +1932,15 @@ export default function FileComplaint({ informationMode = false }) {
                 <input className="form-control" maxLength={15} value={form.gstinNo} onChange={set('gstinNo')} />
               </div>
               <div className="col-md-3">
-                <label className="form-label">Instrument Number *</label>
+                <label className="form-label">Instrument Number<span className="req-asterisk"> *</span></label>
                 <input className="form-control" value={form.instrumentNo} onChange={set('instrumentNo')} />
               </div>
               <div className="col-md-3">
-                <label className="form-label">Instrument Date *</label>
+                <label className="form-label">Instrument Date<span className="req-asterisk"> *</span></label>
                 <input type="date" className="form-control" value={form.instrumentDate} onChange={set('instrumentDate')} />
               </div>
               <div className="col-md-2">
-                <label className="form-label">Taxable Amount *</label>
+                <label className="form-label">Taxable Amount<span className="req-asterisk"> *</span></label>
                 <input type="number" className="form-control" value={form.taxableAmount} onChange={set('taxableAmount')} />
               </div>
               <div className="col-md-2">
@@ -1859,11 +1951,11 @@ export default function FileComplaint({ informationMode = false }) {
                 </select>
               </div>
               <div className="col-md-2">
-                <label className="form-label">Tax Rate *</label>
+                <label className="form-label">Tax Rate<span className="req-asterisk"> *</span></label>
                 <input type="number" className="form-control" value={form.taxRate} onChange={set('taxRate')} readOnly />
               </div>
               <div className="col-md-6">
-                <label className="form-label">Payment Details Like DD *</label>
+                <label className="form-label">Payment Details Like DD<span className="req-asterisk"> *</span></label>
                 <input className="form-control" value={form.paymentDetails} onChange={set('paymentDetails')} />
               </div>
             </div>
@@ -1902,7 +1994,7 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" value={docName} onChange={(e) => setDocName(e.target.value)} placeholder="e.g. Signed complaint, Email evidence..." />
             </div>
             <div className="col-md-5">
-              <FileUploadInput label="Attach Document" hint={DOC_HINT} accept=".pdf" sizeMB={15} onUpload={onDocAdd} />
+              <FileUploadInput label="Attach Document" hint={DOC_HINT} accept=".pdf" sizeMB={15} multiple onUploadMany={onDocsAddMany} onUpload={onDocAdd} />
             </div>
           </div>
           {docs.length > 0 && (
@@ -1930,7 +2022,7 @@ export default function FileComplaint({ informationMode = false }) {
           </p>
           <div className="row g-3">
             <div className="col-md-3">
-              <label className="form-label">Verified Date *</label>
+              <label className="form-label">Verified Date<span className="req-asterisk"> *</span></label>
               <input
                 type="date"
                 className="form-control"
@@ -1941,7 +2033,7 @@ export default function FileComplaint({ informationMode = false }) {
               <div className="form-text">{isSubSO || isInformant ? 'Enter verified date' : "Auto-filled with today's date on submission"}</div>
             </div>
             <div className="col-md-3">
-              <label className="form-label">Place *</label>
+              <label className="form-label">Place<span className="req-asterisk"> *</span></label>
               <input
                 className="form-control"
                 value={form.verificationPlace}
@@ -1954,8 +2046,8 @@ export default function FileComplaint({ informationMode = false }) {
             <div className="col-md-4">
               <FileUploadInput
                 label={isSubSO || isInformant ? 'Upload Informant Signature (Optional)' : 'Upload Complainant Signature'}
-                hint={`${IMAGE_HINT}\n${isSubSO || isInformant ? 'Optional for offline submission.' : 'Uploaded with duly signed.'}`}
-                accept=".png,.jpg,.jpeg" sizeMB={0.5} required={!isSubSO && !isInformant} preview type="signature"
+                hint={`(File Size should be less than ${SIGNATURE_MAX_MB} MB) (.png, .jpg, .jpeg file format supported)\n${isSubSO || isInformant ? 'Optional for offline submission.' : 'Uploaded with duly signed.'}`}
+                accept=".png,.jpg,.jpeg" sizeMB={SIGNATURE_MAX_MB} required={!isSubSO && !isInformant} preview type="signature"
                 current={form.complaintantSignature} onUpload={(path) => setForm({ ...form, complaintantSignature: path })} />
             </div>
             {isSubSO && !isInformant && (
@@ -1988,9 +2080,9 @@ export default function FileComplaint({ informationMode = false }) {
             ? <><span className="spinner-border spinner-border-sm me-2"></span>Submitting...</>
             : <><i className="bi bi-send me-2"></i>{isInformant ? 'Submit Information' : (isEdit && !isDraftComplaint ? 'Submit Edited Complaint' : isSubSO ? 'Submit Offline Complaint' : 'Submit Complaint')}</>}
         </button>
-        {!isEdit && !isSubSO && !isInformant && (
+        {!isInformant && (!isEdit || isDraftComplaint) && (
           <button className="btn btn-outline-secondary btn-lg" disabled={busy} onClick={() => handleSubmit(true)} type="button">
-            <i className="bi bi-eye me-2"></i>Preview Complaint
+            <i className="bi bi-eye me-2"></i>Save as Draft / Preview
           </button>
         )}
       </div>

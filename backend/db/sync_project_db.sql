@@ -57,6 +57,9 @@ INSERT @ExpectedColumns (TableName, ColumnName) VALUES
  (N'tbl_NewComplaint', N'IdentityType'),
  (N'tbl_NewComplaint', N'SignedFormICopy'),
  (N'tbl_NewComplaint', N'IsInformant'),
+ (N'tbl_NewComplaint', N'HardCopyReceivedDate'),
+ (N'tbl_NewComplaint', N'HardCopyReminderCount'),
+ (N'tbl_NewComplaint', N'HardCopyLastReminderDate'),
  (N'tbl_ComplaintDefect', N'RelevantColumn'),
  (N'tbl_PaymentTransaction', N'OrderID'),
  (N'tbl_PaymentTransaction', N'CompID'),
@@ -77,7 +80,7 @@ INSERT @ExpectedObjects (ObjectName, ObjectType) VALUES
 
 DECLARE @ExpectedStatusIds TABLE (StatusID INT NOT NULL PRIMARY KEY);
 INSERT @ExpectedStatusIds (StatusID) VALUES
- (124), (125), (126), (127), (128), (129), (130), (131), (132), (133), (134), (135), (136), (137);
+ (124), (125), (126), (127), (128), (129), (130), (131), (132), (133), (134), (135), (136), (137), (138);
 
 DECLARE @ObjectDdl TABLE (ObjectName SYSNAME NOT NULL PRIMARY KEY, Ddl NVARCHAR(MAX) NULL);
 
@@ -204,6 +207,12 @@ BEGIN TRY
     ALTER TABLE dbo.tbl_NewComplaint ADD SignedFormICopy NVARCHAR(500) NULL;
   IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'IsInformant') IS NULL
     ALTER TABLE dbo.tbl_NewComplaint ADD IsInformant BIT NOT NULL CONSTRAINT DF_tbl_NewComplaint_IsInformant DEFAULT (0);
+  IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyReceivedDate') IS NULL
+    ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyReceivedDate DATETIME NULL;
+  IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyReminderCount') IS NULL
+    ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyReminderCount INT NOT NULL CONSTRAINT DF_tbl_NewComplaint_HardCopyReminderCount DEFAULT (0);
+  IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyLastReminderDate') IS NULL
+    ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyLastReminderDate DATETIME NULL;
 
   IF NOT EXISTS (SELECT 1 FROM dbo.tbl_StatusMaster WHERE StatusID = 124)
     INSERT INTO dbo.tbl_StatusMaster (StatusID, StatusName, DisplayOrder) VALUES (124, N'Recommendation to Working Officer', 124);
@@ -240,6 +249,9 @@ BEGIN TRY
   IF NOT EXISTS (SELECT 1 FROM dbo.tbl_StatusMaster WHERE StatusID = 137)
     INSERT INTO dbo.tbl_StatusMaster (StatusID, StatusName, DisplayOrder, SubStatus, MaxDays, CumulativeDays, UserTypeDD, UserTypeSO, StatusNameForAgenda)
     VALUES (137, N'Information Disposed', 137, NULL, NULL, NULL, NULL, N'16', N'Information Disposed');
+  IF NOT EXISTS (SELECT 1 FROM dbo.tbl_StatusMaster WHERE StatusID = 138)
+    INSERT INTO dbo.tbl_StatusMaster (StatusID, StatusName, DisplayOrder, SubStatus, MaxDays, CumulativeDays, UserTypeDD, UserTypeSO, StatusNameForAgenda)
+    VALUES (138, N'Wait for Hard Copy', 138, NULL, NULL, NULL, N'4', N'5', N'Wait for Hard Copy');
 
   UPDATE dbo.tbl_StatusMaster SET StatusName = N'Recommendation to Director Discipline' WHERE StatusID = 5;
   UPDATE dbo.tbl_StatusMaster SET StatusName = N'Placed before Board of Discipline or Committee for clubbing decision' WHERE StatusID = 125;

@@ -124,19 +124,19 @@ export default function Payment() {
               <div className="form-text">Included with the payment record for reconciliation.</div>
             </div>
             <div className="col-md-6">
-              <label className="form-label small fw-semibold">Fee Amount (₹) *</label>
+              <label className="form-label small fw-semibold">Fee Amount (₹)<span className="req-asterisk"> *</span></label>
               <input type="number" min="1" step="0.01" className="form-control" value={form.amount} onChange={set('amount')} required />
             </div>
             <div className="col-md-4">
-              <label className="form-label small fw-semibold">Payer Name *</label>
+              <label className="form-label small fw-semibold">Payer Name<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.name} onChange={set('name')} required />
             </div>
             <div className="col-md-4">
-              <label className="form-label small fw-semibold">Email ID *</label>
+              <label className="form-label small fw-semibold">Email ID<span className="req-asterisk"> *</span></label>
               <input type="email" className="form-control" value={form.email} onChange={set('email')} required />
             </div>
             <div className="col-md-4">
-              <label className="form-label small fw-semibold">Mobile Number *</label>
+              <label className="form-label small fw-semibold">Mobile Number<span className="req-asterisk"> *</span></label>
               <input className="form-control" value={form.phone} onChange={set('phone')} required />
             </div>
             <div className="col-12">

@@ -6,6 +6,7 @@ body {
 .card { border: none; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
 .navbar-brand { font-weight: 600; }
 .table th { white-space: nowrap; }
+.req-asterisk { color: #dc3545; font-weight: 700; }
 
 /* ---------- Popup notifications ---------- */
 .popup-container {

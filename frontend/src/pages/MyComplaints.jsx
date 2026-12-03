@@ -51,7 +51,7 @@ function MyComplaints() {
         </div>
         {canFileComplaint && (
           <button className="btn btn-primary" onClick={() => navigate('/file-complaint')}>
-            <i className="bi bi-plus-circle me-1"></i>{[2, 3].includes(ut) ? 'Add New Complaint' : 'File New Complaint'}
+            <i className="bi bi-plus-circle me-1"></i>File New Complaint
           </button>
         )}
       </div>

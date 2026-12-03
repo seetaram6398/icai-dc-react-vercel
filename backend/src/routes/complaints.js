@@ -38,7 +38,8 @@ router.use((req, res, next) => {
   const ut = Number(req.user.UserType);
   if (ut === 14) {
     const isSubmit = req.method === 'POST' && req.path === '/';
-    if (req.method === 'GET' || req.method === 'HEAD' || isSubmit) return next();
+    const isDraftEdit = req.method === 'PUT' && /^\/\d+$/.test(req.path);
+    if (req.method === 'GET' || req.method === 'HEAD' || isSubmit || isDraftEdit) return next();
     return res.status(403).json({ error: 'Sub SO can only submit and view offline complaints' });
   }
   if (ut === 15) {
@@ -153,13 +154,66 @@ const INFORMATION_ROLES = [15, 16];
 const INFORMATION_SUBMITTED_STATUS = 135;
 const INFORMATION_UNDER_SCRUTINY_STATUS = 136;
 const INFORMATION_DISPOSED_STATUS = 137;
+const HARD_COPY_PENDING_STATUS = 138;
 const INFORMATION_STATUSES = [
   INFORMATION_SUBMITTED_STATUS,
   INFORMATION_UNDER_SCRUTINY_STATUS,
   INFORMATION_DISPOSED_STATUS,
 ];
 
-// Helper: generate complaint number (mirrors original GetComplaintNo + PR/G/... formatting)
+function clientBaseUrl() {
+  return String(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+}
+
+function hardCopyPendingEmail({ name, compNo, compId }) {
+  const link = `${clientBaseUrl()}/complaints/${compId}`;
+  return {
+    subject: `ICAI Disciplinary Directorate - Complaint ${compNo} received`,
+    html: `
+      <div style="font-family:Arial,sans-serif;padding:20px;max-width:620px;margin:auto;border:1px solid #eee;border-radius:8px">
+        <h2 style="color:#003366">ICAI Disciplinary Directorate</h2>
+        <p>Dear ${name || 'Complainant'},</p>
+        <p>Your complaint has been received online. Its temporary complaint number is <strong>${compNo}</strong>.</p>
+        <p>Please send the signed hard copy of Form I along with all supporting documents to the Disciplinary Directorate. The final complaint number will be generated after the hard copy is received.</p>
+        <p>You can view the complaint here: <a href="${link}">${link}</a></p>
+        <p>Regards,<br/>ICAI Disciplinary Directorate</p>
+      </div>`,
+  };
+}
+
+function hardCopyReceivedEmail({ name, compNo, tempCompNo, compId }) {
+  const link = `${clientBaseUrl()}/complaints/${compId}`;
+  return {
+    subject: `ICAI Disciplinary Directorate - Complaint ${compNo} registered`,
+    html: `
+      <div style="font-family:Arial,sans-serif;padding:20px;max-width:620px;margin:auto;border:1px solid #eee;border-radius:8px">
+        <h2 style="color:#003366">ICAI Disciplinary Directorate</h2>
+        <p>Dear ${name || 'Complainant'},</p>
+        <p>The hard copy of your complaint has been received. Your final complaint number is <strong>${compNo}</strong>${tempCompNo && tempCompNo !== compNo ? ` (temporary number: ${tempCompNo})` : ''}.</p>
+        <p>Your complaint has been forwarded for scrutiny.</p>
+        <p>You can view the complaint here: <a href="${link}">${link}</a></p>
+        <p>Regards,<br/>ICAI Disciplinary Directorate</p>
+      </div>`,
+  };
+}
+
+function hardCopyReminderEmail({ name, compNo, compId }) {
+  const link = `${clientBaseUrl()}/complaints/${compId}`;
+  return {
+    subject: `ICAI Disciplinary Directorate - Hard copy pending for complaint ${compNo}`,
+    html: `
+      <div style="font-family:Arial,sans-serif;padding:20px;max-width:620px;margin:auto;border:1px solid #eee;border-radius:8px">
+        <h2 style="color:#003366">ICAI Disciplinary Directorate</h2>
+        <p>Dear ${name || 'Complainant'},</p>
+        <p>This is a reminder that the signed hard copy of Form I and supporting documents for complaint <strong>${compNo}</strong> have not yet been received.</p>
+        <p>Please send the hard copy to the Disciplinary Directorate so that the final complaint number can be generated and the complaint can be taken up for scrutiny.</p>
+        <p>You can view the complaint here: <a href="${link}">${link}</a></p>
+        <p>Regards,<br/>ICAI Disciplinary Directorate</p>
+      </div>`,
+  };
+}
+
+// Helper: generate complaint number
 async function generateComplaintNo(isGov, year, isInformant = false) {
   const r = isInformant
     ? await executeScalar(
@@ -175,7 +229,7 @@ async function generateComplaintNo(isGov, year, isInformant = false) {
     return { compNo: `PPR/${String(next).padStart(2, '0')}/${year}`, complaintNo: next };
   }
   const padded = String(next).padStart(3, '0');
-  const compNo = `PR/${isGov ? 'G/' : ''}${padded}/${year}`;
+  const compNo = `PR/${padded}/${year}`;
   return { compNo, complaintNo: padded };
 }
 
@@ -2442,6 +2496,147 @@ router.post('/:id/additional-document', async (req, res) => {
   }
 });
 
+router.post('/:id/documents', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const ut = Number(req.user.UserType);
+    if (![1, 4, 5, 6, 7, 8, 9, 10, 12, 13].includes(ut)) {
+      return res.status(403).json({ error: 'You are not authorised to add documents to this complaint' });
+    }
+    const docUrl = String(req.body.docUrl || req.body.path || '').trim();
+    if (!docUrl) return res.status(400).json({ error: 'Please upload a document first' });
+    const documentId = String(req.body.documentId || req.body.name || 'Document/Evidence').trim();
+    const rows = await query('SELECT CompID, CompNo FROM tbl_NewComplaint WHERE CompID=@id', { id });
+    if (!rows.length) return res.status(404).json({ error: 'Complaint not found' });
+    await executeNonQuery(
+      `INSERT INTO tbl_ComplaintDocument (CompID, DocumentID, DocURL, EntryDate)
+       VALUES (@id, @documentId, @docUrl, GETDATE())`,
+      { id, documentId, docUrl }
+    );
+    await writeAudit(req, {
+      compId: id,
+      compNo: rows[0].CompNo,
+      action: 'COMPLAINT_DOCUMENT_ADDED',
+      entity: 'COMPLAINT_DOCUMENT',
+      entityId: id,
+      oldValues: null,
+      newValues: { DocumentID: documentId, DocURL: docUrl },
+      details: 'Document added to the complaint by an internal user.',
+    });
+    res.status(201).json({ message: 'Document added to the complaint.', DocumentID: documentId, DocURL: docUrl });
+  } catch (e) {
+    console.error('add complaint document error:', e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+router.post('/:id/hard-copy', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const ut = Number(req.user.UserType);
+    if (![1, 4, 5, 6, 7, 8, 9, 10, 12, 13].includes(ut)) {
+      return res.status(403).json({ error: 'You are not authorised to mark hard copy received' });
+    }
+    const rows = await query(
+      `SELECT CompID, CompNo, ComplaintNo, Year, StatusID, Name, EmailID, HardCopyReceivedDate
+       FROM tbl_NewComplaint WHERE CompID=@id`,
+      { id }
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Complaint not found' });
+    const c = rows[0];
+    if (Number(c.StatusID) !== HARD_COPY_PENDING_STATUS || c.HardCopyReceivedDate) {
+      return res.status(400).json({ error: 'Hard copy is not pending for this complaint' });
+    }
+    const receivedDate = String(req.body.receivedDate || '').trim() || null;
+    const year = c.Year || new Date().getFullYear();
+    if (c.ComplaintNo == null || String(c.ComplaintNo).trim() === '') {
+      return res.status(400).json({ error: 'The reserved complaint number is missing for this complaint' });
+    }
+    const padded = String(c.ComplaintNo).padStart(3, '0');
+    const finalCompNo = `PR/${padded}/${year}`;
+    const fixedSO = await resolveFixedSO();
+    await executeNonQuery(
+      `UPDATE tbl_NewComplaint
+       SET CompNo=@compNo, StatusID=2, HardCopyReceivedDate=ISNULL(@receivedDate, GETDATE())
+       WHERE CompID=@id`,
+      { id, compNo: finalCompNo, receivedDate }
+    );
+    await executeNonQuery(
+      `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
+       VALUES (@id, 2, @userId, @userToId, GETDATE(), 'Hard copy received; final complaint number generated')`,
+      { id, userId: req.user.UserID, userToId: fixedSO }
+    );
+    let mailed = false;
+    try {
+      const mail = hardCopyReceivedEmail({
+        name: c.Name,
+        compNo: finalCompNo,
+        tempCompNo: c.CompNo,
+        compId: id,
+      });
+      mailed = await sendMail(c.EmailID, mail.subject, mail.html);
+    } catch (mailErr) {
+      console.warn('hard copy received email failed:', mailErr.message);
+    }
+    await writeAudit(req, {
+      compId: id,
+      compNo: finalCompNo,
+      action: 'HARD_COPY_RECEIVED',
+      entity: 'COMPLAINT',
+      entityId: id,
+      oldValues: { CompNo: c.CompNo, StatusID: HARD_COPY_PENDING_STATUS },
+      newValues: { CompNo: finalCompNo, StatusID: 2, HardCopyReceivedDate: receivedDate, AssignedTo: fixedSO },
+      details: 'Hard copy received. Final complaint number generated and forwarded for scrutiny.',
+    });
+    res.json({ message: 'Hard copy marked received.', CompNo: finalCompNo, StatusID: 2, EmailSent: mailed });
+  } catch (e) {
+    console.error('hard copy received error:', e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+router.post('/:id/hard-copy-reminder', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const ut = Number(req.user.UserType);
+    if (![1, 4, 5, 6, 7, 8, 9, 10, 12, 13].includes(ut)) {
+      return res.status(403).json({ error: 'You are not authorised to send a hard copy reminder' });
+    }
+    const rows = await query(
+      `SELECT CompID, CompNo, StatusID, Name, EmailID, HardCopyReceivedDate
+       FROM tbl_NewComplaint WHERE CompID=@id`,
+      { id }
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Complaint not found' });
+    const c = rows[0];
+    if (Number(c.StatusID) !== HARD_COPY_PENDING_STATUS || c.HardCopyReceivedDate) {
+      return res.status(400).json({ error: 'Hard copy is not pending for this complaint' });
+    }
+    const mail = hardCopyReminderEmail({ name: c.Name, compNo: c.CompNo, compId: id });
+    const mailed = await sendMail(c.EmailID, mail.subject, mail.html);
+    await executeNonQuery(
+      `UPDATE tbl_NewComplaint
+       SET HardCopyReminderCount=ISNULL(HardCopyReminderCount, 0) + 1, HardCopyLastReminderDate=GETDATE()
+       WHERE CompID=@id`,
+      { id }
+    );
+    await writeAudit(req, {
+      compId: id,
+      compNo: c.CompNo,
+      action: 'HARD_COPY_REMINDER_SENT',
+      entity: 'COMPLAINT',
+      entityId: id,
+      oldValues: null,
+      newValues: { ReminderTo: c.EmailID || null, EmailSent: mailed },
+      details: 'Hard copy reminder sent to the complainant.',
+    });
+    res.json({ message: mailed ? 'Reminder email sent.' : 'Reminder recorded; email is not configured.', EmailSent: mailed });
+  } catch (e) {
+    console.error('hard copy reminder error:', e);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
 /**
  * PUT /api/complaints/:id
  * Update an existing (defect-returned) complaint. Mirrors the ASPX
@@ -2471,9 +2666,6 @@ router.put('/:id', async (req, res) => {
     if (!isDraft) {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
         return res.status(400).json({ error: 'Please upload Brief Fact Statement or enter a remark' });
-      }
-      if (!b.misconductAttachment && !String(b.particularMisconduct || '').trim()) {
-        return res.status(400).json({ error: 'Please upload Particular of Misconduct or enter a remark' });
       }
     }
 
@@ -2530,8 +2722,48 @@ router.put('/:id', async (req, res) => {
       } catch (_) {}
     }
 
+    let ownerUserId = Number(cur.UserID);
+    let complainantLogin = null;
+    if (userType === 14 && wasDraft && !isDraft) {
+      if (!String(b.name || '').trim() || !String(b.email || '').trim()) {
+        return res.status(400).json({ error: 'Complainant name and email are required to create the complainant login' });
+      }
+      if (String(b.email).trim().length > 50) {
+        return res.status(400).json({ error: 'Complainant email must be 50 characters or fewer' });
+      }
+      complainantLogin = await ensureComplainantUserForSubSO({
+        name: b.name,
+        email: b.email,
+        mobile: b.mobile,
+        countryCode: b.countryCode,
+        address: b.address,
+        area: b.area,
+        landmark: b.landmark,
+        stateId: b.stateId,
+        cityId: b.cityId,
+        pincode: b.pincode,
+        stdCode: b.stdCode,
+        landlineNo: b.landlineNo,
+        membershipNo: b.compMembershipNo,
+        region: complainantRegion,
+      });
+      if (!complainantLogin || !complainantLogin.user) {
+        return res.status(400).json({ error: 'Unable to create the complainant login' });
+      }
+      ownerUserId = Number(complainantLogin.user.UserID);
+      if (complainantLogin.created) {
+        try {
+          complainantLogin.otpEmailSent = await sendOTPEmail(b.email, complainantLogin.otp);
+        } catch (mailErr) {
+          complainantLogin.otpEmailSent = false;
+          console.warn('complainant OTP email failed:', mailErr.message);
+        }
+      }
+    }
+
     await executeNonQuery(
       `UPDATE tbl_NewComplaint SET
+         UserID=@ownerUserId,
          CompType=@compType, Name=@name, EmailID=@email, CountryCode=@countryCode,
          MobileNo=@mobile, STDCode=@stdCode, LandlineNo=@landlineNo,
          Address=@address, Area=@area, Landmark=@landmark, AadharNo=@aadharNo,
@@ -2564,6 +2796,7 @@ router.put('/:id', async (req, res) => {
        WHERE CompID=@id`,
       {
         id,
+        ownerUserId,
         compType: b.compTypeId || cur.CompType || null,
         name: b.name || cur.Name || null,
         email: b.email || cur.EmailID || null,
@@ -2781,61 +3014,91 @@ router.put('/:id', async (req, res) => {
       });
     }
 
-    // Submitting a draft for the first time: mark it final and let the DP
-    // auto-assign it to the fixed SO (Status 2), exactly like a fresh complaint.
-    if (wasDraft) {
+    // Submitting a draft for the first time.
+    if (wasDraft && !isDraft) {
       const fixedSO = await resolveFixedSO();
-      await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0 WHERE CompID=@id', { id });
-      if (fixedSO) {
-        const alreadyAssigned = await query(
-          `SELECT TOP 1 CompStatusID FROM tbl_ComplaintStatus
-           WHERE CompaintID=@id AND StatusID=2 AND UserToID IS NOT NULL`,
-          { id }
+      const isOfflineDraft = userType === 14;
+      if (isOfflineDraft) {
+        await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0 WHERE CompID=@id', { id });
+        await executeNonQuery(
+          `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
+           VALUES (@id, 134, @userId, GETDATE(), 'Offline complaint submitted by Sub SO')`,
+          { id, userId }
         );
-        if (!alreadyAssigned.length) {
+        if (fixedSO) {
           await executeNonQuery(
             `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
-             VALUES (@id, 2, @userId, @userToId, GETDATE(), 'Auto-assigned to fixed SO as per DC Flow')`,
+             VALUES (@id, 2, @userId, @userToId, GETDATE(), 'Forwarded to the SO for scrutiny (offline complaint submitted by Sub SO)')`,
             { id, userId, userToId: fixedSO }
           );
+          await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=2 WHERE CompID=@id', { id });
+        } else {
+          await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=134 WHERE CompID=@id', { id });
         }
-        await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=2 WHERE CompID=@id', { id });
         await writeAudit(req, {
           compId: id,
           compNo: cur.CompNo,
-          action: 'COMPLAINT_SUBMITTED',
+          action: 'OFFLINE_COMPLAINT_CREATED',
           entity: 'COMPLAINT',
           entityId: id,
           oldValues: { StatusID: Number(cur.StatusID), IsTemp: 1 },
-          newValues: { StatusID: 2, IsTemp: 0, AssignedTo: fixedSO },
-          details: 'Draft complaint submitted and auto-assigned to the fixed SO.',
+          newValues: { StatusID: fixedSO ? 2 : 134, IsTemp: 0, AssignedTo: fixedSO },
+          details: 'Offline complaint draft submitted and forwarded to the SO.',
         });
         return res.json({
-          message: 'Complaint submitted successfully',
+          message: 'Offline complaint submitted successfully',
           CompID: id,
           CompNo: cur.CompNo,
-          StatusID: 2,
+          StatusID: fixedSO ? 2 : 134,
           IsTemp: 0,
+          ComplainantUserID: ownerUserId,
+          ComplainantLoginCreated: !!(complainantLogin && complainantLogin.created),
+          ComplainantOtpEmailSent: !!(complainantLogin && complainantLogin.otpEmailSent),
+          ComplainantEmail: b.email || null,
         });
       }
-      // No SO could be resolved: remains Status 1 for manual assignment by the DD.
-      await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=1 WHERE CompID=@id', { id });
+
+      const year = cur.Year || new Date().getFullYear();
+      const padded = String(cur.ComplaintNo || '').padStart(3, '0');
+      const tempCompNo = `TEMP/${padded}/${year}`;
+      let hardCopyEmailSent = false;
+      try {
+        const mail = hardCopyPendingEmail({
+          name: b.name || cur.Name,
+          compNo: tempCompNo,
+          compId: id,
+        });
+        hardCopyEmailSent = await sendMail(b.email || cur.EmailID, mail.subject, mail.html);
+      } catch (mailErr) {
+        console.warn('hard copy pending email failed:', mailErr.message);
+      }
+      await executeNonQuery(
+        `UPDATE tbl_NewComplaint SET IsTemp=0, StatusID=@pendingStatus, CompNo=@compNo WHERE CompID=@id`,
+        { id, pendingStatus: HARD_COPY_PENDING_STATUS, compNo: tempCompNo }
+      );
+      await executeNonQuery(
+        `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
+         VALUES (@id, @pendingStatus, @userId, @userToId, GETDATE(), 'Complaint submitted online - awaiting hard copy')`,
+        { id, pendingStatus: HARD_COPY_PENDING_STATUS, userId, userToId: fixedSO }
+      );
       await writeAudit(req, {
         compId: id,
-        compNo: cur.CompNo,
+        compNo: tempCompNo,
         action: 'COMPLAINT_SUBMITTED',
         entity: 'COMPLAINT',
         entityId: id,
-        oldValues: { StatusID: Number(cur.StatusID), IsTemp: 1 },
-        newValues: { StatusID: 1, IsTemp: 0, AssignedTo: null },
-        details: 'Draft complaint submitted; no SO resolved so it awaits manual assignment.',
+        oldValues: { StatusID: Number(cur.StatusID), IsTemp: 1, CompNo: cur.CompNo },
+        newValues: { StatusID: HARD_COPY_PENDING_STATUS, IsTemp: 0, CompNo: tempCompNo, AssignedTo: fixedSO },
+        details: 'Draft complaint submitted online; awaiting hard copy.',
       });
       return res.json({
-        message: 'Complaint submitted successfully',
+        message: 'Complaint submitted successfully. Awaiting hard copy.',
         CompID: id,
-        CompNo: cur.CompNo,
-        StatusID: 1,
+        CompNo: tempCompNo,
+        StatusID: HARD_COPY_PENDING_STATUS,
         IsTemp: 0,
+        HardCopyPending: true,
+        HardCopyEmailSent: hardCopyEmailSent,
       });
     }
 
@@ -3789,9 +4052,8 @@ router.post('/', async (req, res) => {
     // complaint register and are NOT auto-assigned to an SO; assignment happens
     // only when the complainant later submits the complaint.
     const isDraft = b.isDraft === true || b.isDraft === 1 || b.isDraft === '1';
-    // Offline complaints are submitted in one shot - the complainant login is
-    // created at that moment, so a draft would leave the case unattached.
-    if ((isSubSO || isInformant) && isDraft) {
+    const isOnlineHardCopy = !isDraft && !isSubSO && !isInformant;
+    if (isInformant && isDraft) {
       return res.status(400).json({ error: 'This record cannot be saved as a draft; please submit it.' });
     }
     // Brief facts and particulars of misconduct each need either the signed PDF
@@ -3800,9 +4062,6 @@ router.post('/', async (req, res) => {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
         return res.status(400).json({ error: 'Please upload Brief Fact Statement or enter a remark' });
       }
-      if (!b.misconductAttachment && !String(b.particularMisconduct || '').trim()) {
-        return res.status(400).json({ error: 'Please upload Particular of Misconduct or enter a remark' });
-      }
     }
 
     // Determine gov prefix from complaint type
@@ -3810,8 +4069,12 @@ router.post('/', async (req, res) => {
       id: b.compTypeId || 0,
     });
     const isGov = compType.length > 0 && Number(compType[0].IsGov) === 1;
-    const { compNo, complaintNo } = await generateComplaintNo(isGov, year, isInformant);
-    const initialStatus = isInformant ? INFORMATION_SUBMITTED_STATUS : 1;
+    const { compNo: finalCompNo, complaintNo } = await generateComplaintNo(isGov, year, isInformant);
+    const tempCompNo = `TEMP/${String(complaintNo).padStart(3, '0')}/${year}`;
+    const compNo = isOnlineHardCopy ? tempCompNo : finalCompNo;
+    const initialStatus = isInformant
+      ? INFORMATION_SUBMITTED_STATUS
+      : (isOnlineHardCopy ? HARD_COPY_PENDING_STATUS : 1);
 
     // Complainant details: DD (UserType 4) and Sub SO (UserType 14) file for
     // someone else, so the body fields describe the complainant. Everyone else
@@ -3849,7 +4112,7 @@ router.post('/', async (req, res) => {
     // Sub SO. Create (or reuse) that UserType-3 account before saving the case.
     let complaintUserId = userId;
     let complainantLogin = null;
-    if (isSubSO) {
+    if (isSubSO && !isDraft) {
       if (!String(c.NameOfTheUser || '').trim() || !String(c.Email || '').trim()) {
         return res.status(400).json({ error: 'Complainant name and email are required to create the complainant login' });
       }
@@ -4041,11 +4304,18 @@ router.post('/', async (req, res) => {
     // complainant can see that the case was filed offline on their behalf.
     const OFFLINE_SUBMITTED_STATUS = 134;
 
+    let assignedSO = null;
     if (isInformant) {
       await executeNonQuery(
         `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
          VALUES (@id, @infoStatus, @userId, GETDATE(), 'Information submitted by Info Sub SO')`,
         { id: compId, infoStatus: INFORMATION_SUBMITTED_STATUS, userId }
+      );
+    } else if (isSubSO && isDraft) {
+      await executeNonQuery(
+        `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
+         VALUES (@id, 1, @userId, GETDATE(), 'Offline complaint saved as draft')`,
+        { id: compId, userId }
       );
     } else if (isSubSO) {
       await executeNonQuery(
@@ -4053,8 +4323,14 @@ router.post('/', async (req, res) => {
          VALUES (@id, @offlineStatus, @userId, GETDATE(), 'Offline complaint submitted by Sub SO')`,
         { id: compId, offlineStatus: OFFLINE_SUBMITTED_STATUS, userId }
       );
+    } else if (isOnlineHardCopy) {
+      assignedSO = await resolveFixedSO();
+      await executeNonQuery(
+        `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
+         VALUES (@id, @pendingStatus, @userId, @userToId, GETDATE(), 'Complaint submitted online - awaiting hard copy')`,
+        { id: compId, pendingStatus: HARD_COPY_PENDING_STATUS, userId, userToId: assignedSO }
+      );
     } else {
-      // Insert initial status record
       await executeNonQuery(
         `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
          VALUES (@id, @initialStatus, @userId, GETDATE(), 'New Complaint')`,
@@ -4067,7 +4343,6 @@ router.post('/', async (req, res) => {
     // Status 1 (Complaint Received) for a manual assignment by the DD.
     // Drafts are never assigned - they wait until the complainant submits.
     // A Sub SO's offline complaint is submitted and forwarded in one step.
-    let assignedSO = null;
     if (isInformant) {
       const fixedInfoSO = await resolveFixedInfoSO();
       if (fixedInfoSO) {
@@ -4082,7 +4357,7 @@ router.post('/', async (req, res) => {
           infoStatus: INFORMATION_UNDER_SCRUTINY_STATUS,
         });
       }
-    } else if (!isDraft) {
+    } else if (!isDraft && !isOnlineHardCopy) {
       const fixedSO = await resolveFixedSO();
       if (fixedSO) {
         assignedSO = fixedSO;
@@ -4215,6 +4490,20 @@ router.post('/', async (req, res) => {
       }
     }
 
+    let hardCopyEmailSent = false;
+    if (isOnlineHardCopy) {
+      try {
+        const mail = hardCopyPendingEmail({
+          name: c.NameOfTheUser || c.Email,
+          compNo,
+          compId,
+        });
+        hardCopyEmailSent = await sendMail(c.Email, mail.subject, mail.html);
+      } catch (mailErr) {
+        console.warn('hard copy pending email failed:', mailErr.message);
+      }
+    }
+
     await writeAudit(req, {
       compId,
       compNo,
@@ -4225,7 +4514,7 @@ router.post('/', async (req, res) => {
       newValues: {
         CompNo: compNo,
         IsTemp: isDraft ? 1 : 0,
-        StatusID: isDraft ? 1 : (isInformant ? (assignedSO ? INFORMATION_UNDER_SCRUTINY_STATUS : INFORMATION_SUBMITTED_STATUS) : (assignedSO ? 2 : (isSubSO ? OFFLINE_SUBMITTED_STATUS : 1))),
+        StatusID: isDraft ? 1 : (isInformant ? (assignedSO ? INFORMATION_UNDER_SCRUTINY_STATUS : INFORMATION_SUBMITTED_STATUS) : (isSubSO ? (assignedSO ? 2 : OFFLINE_SUBMITTED_STATUS) : HARD_COPY_PENDING_STATUS)),
         AssignedTo: assignedSO,
         CompTypeID: b.compTypeId || null,
         Complainant: b.name || complainant?.[0]?.NameOfTheUser || null,
@@ -4242,12 +4531,15 @@ router.post('/', async (req, res) => {
             : 'Information submitted by Info Sub SO; no Info SO resolved so it awaits manual assignment.')
           : (isSubSO
             ? 'Offline complaint submitted by Sub SO and forwarded to the fixed SO for scrutiny.'
-            : (assignedSO ? 'Complaint filed and auto-assigned to the fixed SO.' : 'Complaint filed; no SO resolved so it awaits manual assignment.'))),
+            : 'Complaint filed online and awaiting hard copy. Temporary complaint number generated.')),
     });
 
     res.status(201).json({
       CompID: compId,
       CompNo: compNo,
+      FinalCompNo: isOnlineHardCopy ? finalCompNo : compNo,
+      HardCopyPending: isOnlineHardCopy,
+      HardCopyEmailSent: hardCopyEmailSent,
       IsTemp: isDraft ? 1 : 0,
       ...(isSubSO ? {
         ComplainantUserID: complaintUserId,

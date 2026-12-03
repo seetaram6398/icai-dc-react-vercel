@@ -233,6 +233,12 @@ const DEFECTS = [
     "label": "Evidences submitted are in CD",
     "communication": "CD submitted by you cannot be taken on record as it is highly susceptible to damages, scratches and data loss. As the Directorate upon registration of complaint is required to forward a copy of complaint along with the documents to the Respondent, the risk of CD becoming nonfunctional is substantial and the same is returned herewith. Accordingly, you are requested to send us the duly signed letter containing specific allegations/charges along with the supporting documents/evidences in hard copy in triplicate. However, you may submit the contents of CD in a pen drive.",
     "relevantColumn": "Column 6 of Form I"
+  },
+  {
+    "code": "31",
+    "label": "Audio/Video Certificate not submitted",
+    "communication": "You have submitted audio/video evidence without the Digital Evidence Certificate. You are requested to submit the duly signed Digital Evidence Certificate in triplicate, certifying that the audio/video evidence is genuine, unedited and relates to the facts stated in the complaint.",
+    "relevantColumn": "Column 6 of Form I"
   }
 ];
 
