@@ -297,6 +297,7 @@ export default function Layout() {
                   'file-earmark-text',
                   <>
                     {subLink('/complaints', ut === 11 ? 'All Complaints' : 'All')}
+                    {ut === 3 && myComplaintsSubLink('/my-complaints?drafts=1', 'My Drafts')}
                     {ut === 3 && subLink('/complaints?statusIds=3', 'Complaint with Defect')}
                     {ut === 3 && subLink('/my-defect-responses', 'My Defect Responses')}
                     {ut === 3 && subLink('/withdrawal/update', 'Withdrawal of Complaint')}
@@ -360,6 +361,7 @@ export default function Layout() {
                         'person-lines-fill',
                         <>
                           {myComplaintsSubLink('/my-complaints', 'All')}
+                          {myComplaintsSubLink('/my-complaints?drafts=1', 'Drafts')}
                           {myComplaintsSubLink(
                             '/my-complaints?statusIds=3&scope=complainant',
                             'Complaint with Defect'

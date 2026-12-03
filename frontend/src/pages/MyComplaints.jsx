@@ -12,6 +12,7 @@ function MyComplaints() {
   const [loading, setLoading] = useState(true);
   const statusIds = searchParams.get('statusIds') || '';
   const scope = searchParams.get('scope') || '';
+  const draftsOnly = searchParams.get('drafts') === '1';
   const complainantOnly = scope === 'complainant';
   const ut = Number(user?.UserType);
   const isFirmUser = Number(user?.IsFirmUser) === 1;
@@ -25,6 +26,7 @@ function MyComplaints() {
     const params = new URLSearchParams();
     if (statusIds) params.set('statusIds', statusIds);
     params.set('includeDrafts', '1');
+    if (draftsOnly) params.set('draftsOnly', '1');
     if (ut !== 14 && (complainantOnly || !isRespondent)) params.set('complainantId', user.UserID);
     else if (isRespondent) params.set('respondentFor', user.Email);
     setLoading(true);
@@ -33,28 +35,43 @@ function MyComplaints() {
       .then((res) => setRows(res.data))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [statusIds, complainantOnly, user?.UserID, user?.Email, isRespondent, ut]);
+  }, [statusIds, complainantOnly, draftsOnly, user?.UserID, user?.Email, isRespondent, ut]);
 
   return (
     <div>
       <div className="d-flex justify-content-between align-items-center mb-3">
         <div>
-          <h4 className="mb-0">{statusIds === '3' ? 'Complaints with Defect' : isRespondent ? 'My Cases' : 'My Complaints'}</h4>
+          <h4 className="mb-0">
+            {draftsOnly
+              ? 'My Drafts'
+              : statusIds === '3' ? 'Complaints with Defect' : isRespondent ? 'My Cases' : 'My Complaints'}
+          </h4>
           <small className="text-muted">
-            {statusIds === '3'
-              ? 'Complaints returned to you for rectification of defects'
-              : isFirmUser
-                ? 'Complaints filed against your firm'
-                : isRespondent
-                  ? 'Complaints filed by you or where you are the respondent / answerable member'
-                  : 'Complaints filed by you. Saved drafts appear here with a Resume button.'}
+            {draftsOnly
+              ? 'Saved drafts are not submitted yet. Click Resume to complete and submit.'
+              : statusIds === '3'
+                ? 'Complaints returned to you for rectification of defects'
+                : isFirmUser
+                  ? 'Complaints filed against your firm'
+                  : isRespondent
+                    ? 'Complaints filed by you or where you are the respondent / answerable member'
+                    : 'Complaints filed by you. Saved drafts appear here with a Resume button.'}
           </small>
         </div>
-        {canFileComplaint && (
-          <button className="btn btn-primary" onClick={() => navigate('/file-complaint')}>
-            <i className="bi bi-plus-circle me-1"></i>File New Complaint
+        <div className="d-flex gap-2">
+          {canFileComplaint && (
+            <button className="btn btn-primary" onClick={() => navigate('/file-complaint')}>
+              <i className="bi bi-plus-circle me-1"></i>File New Complaint
+            </button>
+          )}
+          <button
+            className={`btn ${draftsOnly ? 'btn-outline-secondary' : 'btn-outline-primary'}`}
+            onClick={() => navigate(draftsOnly ? '/my-complaints' : '/my-complaints?drafts=1')}
+          >
+            <i className={`bi ${draftsOnly ? 'bi-list-ul' : 'bi-file-earmark-text'} me-1`}></i>
+            {draftsOnly ? 'All Complaints' : 'My Drafts'}
           </button>
-        )}
+        </div>
       </div>
 
       <div className="card">
@@ -114,7 +131,7 @@ function MyComplaints() {
                   <tr>
                     <td colSpan="7" className="text-center text-muted py-4">
                       <i className="bi bi-inbox d-block mb-2" style={{ fontSize: '2rem' }} />
-                      {isRespondent ? 'No complaints or cases yet' : 'No complaints filed yet'}
+                      {draftsOnly ? 'No saved drafts' : isRespondent ? 'No complaints or cases yet' : 'No complaints filed yet'}
                     </td>
                   </tr>
                 )}

@@ -2074,7 +2074,7 @@ export default function FileComplaint({ informationMode = false }) {
       </div>
 
       {/* ===== SUBMIT ===== */}
-      <div className="d-flex gap-3 mb-5">
+      <div className="d-flex gap-3 mb-2">
         <button className="btn btn-primary btn-lg" disabled={busy} onClick={() => handleSubmit(false)} type="button">
           {busy
             ? <><span className="spinner-border spinner-border-sm me-2"></span>Submitting...</>
@@ -2082,10 +2082,15 @@ export default function FileComplaint({ informationMode = false }) {
         </button>
         {!isInformant && (!isEdit || isDraftComplaint) && (
           <button className="btn btn-outline-secondary btn-lg" disabled={busy} onClick={() => handleSubmit(true)} type="button">
-            <i className="bi bi-eye me-2"></i>Save as Draft / Preview
+            <i className="bi bi-save me-2"></i>Save as Draft
           </button>
         )}
       </div>
+      {!isInformant && (!isEdit || isDraftComplaint) && (
+        <div className="text-muted small mb-5">
+          Saved drafts appear in My Complaints &gt; Drafts, where you can resume and submit them.
+        </div>
+      )}
       <form ref={gatewayFormRef} method="POST" style={{ display: 'none' }} />
     </div>
   );

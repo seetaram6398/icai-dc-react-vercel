@@ -421,7 +421,7 @@ async function ensureComplainantUserForSubSO(party = {}) {
 // then all filters are applied on the deduped set — exactly like the dashboard —
 // so Dashboard counts always match what the complaint window displays.
 function buildListQuery(filters, user) {
-  const { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, compIds, informationScope, complaintMode, includeDrafts } = filters;
+  const { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, compIds, informationScope, complaintMode, includeDrafts, draftsOnly } = filters;
   let sqlStr = `
       SELECT CompID, CompNo, IsTemp, IsInformant, IsOffline, ResName, FirmNo, IsFirm, EntryDate, StatusID,
              StatusName, CompTypeName, ComplainantName, DaysSinceEntry,
@@ -466,13 +466,17 @@ function buildListQuery(filters, user) {
   const params = {};
   const conds = [];
   const userType = Number(user.UserType);
-  const includeOwnDrafts = [1, 2, 3, 4, 14].includes(userType)
-    && (includeDrafts === '1' || includeDrafts === 'true' || includeDrafts === 1);
+  const wantsDrafts = includeDrafts === '1' || includeDrafts === 'true' || includeDrafts === 1
+    || draftsOnly === '1' || draftsOnly === 'true' || draftsOnly === 1;
+  const includeOwnDrafts = [1, 2, 3, 4, 14].includes(userType) && wantsDrafts;
   if (includeOwnDrafts) {
     conds.push('(t.IsTemp IS NULL OR t.IsTemp = 0 OR t.UserID=@draftOwnerId)');
     params.draftOwnerId = Number(user.UserID);
   } else {
     conds.push('(t.IsTemp IS NULL OR t.IsTemp = 0)');
+  }
+  if (draftsOnly === '1' || draftsOnly === 'true' || draftsOnly === 1) {
+    conds.push('t.IsTemp = 1');
   }
 
   if (INFORMATION_ROLES.includes(userType) || (userType === 1 && informationScope === 'information')) {
@@ -621,8 +625,8 @@ async function resolveSOFromStatement(compId) {
  */
 router.get('/', async (req, res) => {
   try {
-    const { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, actionPending, informationScope, complaintMode, includeDrafts } = req.query;
-    const filters = { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, informationScope, complaintMode, includeDrafts };
+    const { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, actionPending, informationScope, complaintMode, includeDrafts, draftsOnly } = req.query;
+    const filters = { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, informationScope, complaintMode, includeDrafts, draftsOnly };
     if (actionPending === '1' || actionPending === 'true') {
       filters.compIds = await findPartyActionPendingIds(req.user);
     }
@@ -641,8 +645,8 @@ router.get('/', async (req, res) => {
  */
 router.get('/export', async (req, res) => {
   try {
-    const { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, actionPending, informationScope, complaintMode, includeDrafts } = req.query;
-    const filters = { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, informationScope, complaintMode, includeDrafts };
+    const { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, actionPending, informationScope, complaintMode, includeDrafts, draftsOnly } = req.query;
+    const filters = { statusIds, assignedTo, complainantId, respondentFor, search, dateFrom, dateTo, informationScope, complaintMode, includeDrafts, draftsOnly };
     if (actionPending === '1' || actionPending === 'true') {
       filters.compIds = await findPartyActionPendingIds(req.user);
     }
