@@ -8,8 +8,9 @@ const { ensureRespondentUserByEmail } = require('../services/respondent');
 const router = express.Router();
 
 // Cloudflare Turnstile captcha verification (DC login).
-const TURNSTILE_SECRET_KEY =
-  process.env.TURNSTILE_SECRET_KEY || '0x4AAAAAAGayDQ0dECXq9RTdUUJ6EKDTGEM';
+const TURNSTILE_SECRET_KEY = process.env.NODE_ENV !== 'production'
+  ? '1x0000000000000000000000000000000AA'
+  : (process.env.TURNSTILE_SECRET_KEY || '0x4AAAAAAGayDQ0dECXq9RTdUUJ6EKDTGEM');
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 async function verifyTurnstile(token, remoteip) {

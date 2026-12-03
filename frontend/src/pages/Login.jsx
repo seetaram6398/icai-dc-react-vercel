@@ -15,8 +15,10 @@ import './Login.css';
 //   return s;
 // }
 
-const TURNSTILE_SITE_KEY =
-  import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGayDRoCJ-FRxVJG';
+const IS_LOCAL = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+const TURNSTILE_SITE_KEY = IS_LOCAL
+  ? '1x00000000000000000000AA'
+  : (import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGayDRoCJ-FRxVJG');
 const TURNSTILE_SCRIPT_SRC =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
