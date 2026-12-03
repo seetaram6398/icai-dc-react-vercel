@@ -304,6 +304,8 @@ export default function FileComplaint({ informationMode = false }) {
 
   const [docName, setDocName] = useState('');
   const [docs, setDocs] = useState([]);
+  const [isAudioVideo, setIsAudioVideo] = useState('0');
+  const [audioVideo, setAudioVideo] = useState([]);
 
   const [memberRegNo, setMemberRegNo] = useState('');
   const [memAnsCaptcha, setMemAnsCaptcha] = useState(null);
@@ -571,6 +573,15 @@ export default function FileComplaint({ informationMode = false }) {
           docUrl: x.DocURL || '',
           fileName: x.DocURL || '',
         })));
+        setAudioVideo((d.audioVideo || []).map((a) => ({
+          attachment: a.Attachment || a.attachment || '',
+          fileName: a.FileName || a.fileName || String(a.Attachment || a.attachment || '').split(/[\\/]/).pop(),
+        })));
+        setIsAudioVideo(
+          d.IsAudioVideo != null
+            ? String(d.IsAudioVideo)
+            : (Array.isArray(d.audioVideo) && d.audioVideo.length ? '1' : '0')
+        );
         setPersons((d.factPersons || []).map((p) => ({
           personName: p.PersonName || '',
           personMobile: p.PersonMobile || '',
@@ -969,6 +980,18 @@ export default function FileComplaint({ informationMode = false }) {
     setDocName('');
   };
 
+  const onAudioVideoAdd = (uploaded) => {
+    setAudioVideo((prev) => [
+      ...prev,
+      ...(uploaded || []).map((f) => ({ attachment: f.path, fileName: f.name })),
+    ]);
+  };
+
+  const onAudioVideoChange = (value) => {
+    setIsAudioVideo(value);
+    if (value === '0') setAudioVideo([]);
+  };
+
   const onAnswerableAdd = async () => {
     if (!memRegNo) { popup.warning('Please enter Member Registration No'); return; }
     if (!/^[A-Za-z0-9-]{5,20}$/.test(String(memRegNo).trim())) { popup.warning('Please enter a valid Membership No (5-20 letters/digits)'); return; }
@@ -1039,6 +1062,9 @@ export default function FileComplaint({ informationMode = false }) {
     if (form.identityType && String(form.aadharNo || '').trim()) {
       const identityErr = validateIdentityNumber(form.identityType, form.aadharNo);
       if (identityErr) return identityErr;
+    }
+    if (!isInformant && isAudioVideo === '1' && audioVideo.length === 0) {
+      return 'Please upload Audio/Video Evidence or select No';
     }
     if (!isSubSO && !isInformant && !form.complaintantSignature) return 'Please upload Complainant Signature';
 
@@ -1144,6 +1170,8 @@ export default function FileComplaint({ informationMode = false }) {
         rCityName: form.resRCityName,
         isAnswerable: form.isAnswerable === '1' || answerableMembers.length > 0 ? '1' : '0',
         documents: docs,
+        isAudioVideo: isInformant ? '0' : (isAudioVideo === '1' ? '1' : '0'),
+        audioVideo: isInformant || isAudioVideo !== '1' ? [] : audioVideo,
         factPersons: persons,
         schedules: scheduleList,
         answerableMembers,
@@ -1313,7 +1341,7 @@ export default function FileComplaint({ informationMode = false }) {
               </>
             )}
             */}
-            {!isInformant && (
+            {!isInformant && isSubSO && (
               <div className="col-12">
                 <div className="border rounded bg-light p-3">
                   <div className="row g-2 mb-3">
@@ -1942,6 +1970,74 @@ export default function FileComplaint({ informationMode = false }) {
           )}
         </div>
       </div>
+
+      {/* ===== AUDIO / VIDEO EVIDENCE ===== */}
+      {!isInformant && (
+        <div className="card mb-3">
+          <div className="card-header bg-dark text-white fw-semibold"><i className="bi bi-camera-video me-2"></i>Audio/Video Evidence</div>
+          <div className="card-body">
+            <div className="mb-3">
+              <label className="form-label fw-semibold mb-1">Do you want to submit audio/video evidence?</label>
+              <div className="radio-card-list">
+                <label className="radio-card">
+                  <input
+                    className="form-check-input"
+                    type="radio"
+                    name="isAudioVideo"
+                    value="1"
+                    checked={isAudioVideo === '1'}
+                    onChange={() => onAudioVideoChange('1')}
+                  />
+                  <span className="radio-card-label">Yes</span>
+                </label>
+                <label className="radio-card">
+                  <input
+                    className="form-check-input"
+                    type="radio"
+                    name="isAudioVideo"
+                    value="0"
+                    checked={isAudioVideo === '0'}
+                    onChange={() => onAudioVideoChange('0')}
+                  />
+                  <span className="radio-card-label">No</span>
+                </label>
+              </div>
+            </div>
+            {isAudioVideo === '1' && (
+              <div className="row g-3">
+                <div className="col-md-5">
+                  <FileUploadInput
+                    label="Attach Audio/Video File"
+                    hint="(Each file should be less than 15 MB) (.mp3, .wav, .m4a, .aac, .mp4, .mov, .avi, .mkv, .webm file formats supported)"
+                    accept=".mp3,.wav,.m4a,.aac,.ogg,.mp4,.mov,.avi,.mkv,.webm"
+                    sizeMB={15}
+                    multiple
+                    type="audiovideo"
+                    onUploadMany={onAudioVideoAdd}
+                  />
+                  <div className="form-text">You can upload multiple audio/video files.</div>
+                </div>
+                <div className="col-12">
+                  {audioVideo.length > 0 && (
+                    <table className="table table-sm table-bordered mb-0">
+                      <thead><tr><th>File</th><th>Action</th></tr></thead>
+                      <tbody>
+                        {audioVideo.map((a, i) => (
+                          <tr key={i}>
+                            <td>{a.fileName || a.attachment}</td>
+                            <td><button className="btn btn-danger btn-sm" onClick={() => setAudioVideo(audioVideo.filter((_, j) => j !== i))} type="button">Delete</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="form-text mt-2">A Digital Evidence Certificate may be required at the scrutiny stage.</div>
+          </div>
+        </div>
+      )}
 
       {/* ===== VERIFICATION ===== */}
       <div className="card mb-3">
