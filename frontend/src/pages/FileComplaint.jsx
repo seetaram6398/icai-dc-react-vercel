@@ -909,10 +909,10 @@ export default function FileComplaint({ informationMode = false }) {
   };
 
   const onPersonAdd = () => {
-    if (!personMobile || !personEmail) { popup.warning('Please enter the person mobile number and email ID'); return; }
+    if (!personName.trim() && !personMobile && !personEmail.trim()) { popup.warning('Please enter at least one detail of the person'); return; }
     if (personName && !isValidName(personName)) { popup.warning('Please enter a valid Name of Person (letters only)'); return; }
-    if (!isValidMobile(personMobile, '91')) { popup.warning('Please enter valid 10-digit mobile number (starting 6-9)'); return; }
-    if (!isValidEmail(personEmail)) { popup.warning('Please enter valid email ID'); return; }
+    if (personMobile && !isValidMobile(personMobile, '91')) { popup.warning('Please enter valid 10-digit mobile number (starting 6-9)'); return; }
+    if (personEmail && !isValidEmail(personEmail)) { popup.warning('Please enter valid email ID'); return; }
     setPersons([...persons, { personName: personName.trim(), personMobile, personEmail: personEmail.trim() }]);
     setPersonName(''); setPersonMobile(''); setPersonEmail('');
   };
@@ -1787,11 +1787,11 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" value={personName} onChange={(e) => setPersonName(e.target.value)} />
             </div>
             <div className="col-md-3">
-              <label className="form-label">Mobile No.<span className="req-asterisk"> *</span></label>
+              <label className="form-label">Mobile No.</label>
               <input className="form-control" maxLength={10} inputMode="numeric" value={personMobile} onChange={(e) => setPersonMobile(sanitizeDigits(e.target.value, 15))} />
             </div>
             <div className="col-md-3">
-              <label className="form-label">Email ID<span className="req-asterisk"> *</span></label>
+              <label className="form-label">Email ID</label>
               <input type="email" className="form-control" maxLength={100} value={personEmail} onChange={(e) => setPersonEmail(e.target.value.trim())} />
             </div>
             <div className="col-md-3 d-flex align-items-end">
