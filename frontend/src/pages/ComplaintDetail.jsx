@@ -2233,6 +2233,7 @@ export default function ComplaintDetail() {
   const [woRemarks, setWoRemarks] = useState('');
   const [woBusy, setWoBusy] = useState(false);
   const [hardCopyDate, setHardCopyDate] = useState('');
+  const [hardCopyDecision, setHardCopyDecision] = useState('');
   const [hardCopyBusy, setHardCopyBusy] = useState(false);
   const [extraDocFile, setExtraDocFile] = useState(null);
   const [extraDocBusy, setExtraDocBusy] = useState(false);
@@ -2342,10 +2343,20 @@ export default function ComplaintDetail() {
   const reload = () => api.get(`/complaints/${id}`).then((res) => setC(res.data)).catch(() => {});
 
   const markHardCopyReceived = async () => {
+    if (hardCopyDecision !== 'yes') {
+      popup.warning('Please select "Yes" for Hard Copy Received.');
+      return;
+    }
+    if (!hardCopyDate) {
+      popup.warning('Please enter the date of hard copy received.');
+      return;
+    }
     setHardCopyBusy(true);
     try {
-      const { data } = await api.post(`/complaints/${id}/hard-copy`, { receivedDate: hardCopyDate || undefined });
+      const { data } = await api.post(`/complaints/${id}/hard-copy`, { receivedDate: hardCopyDate });
       popup.success(`Hard copy received. Final complaint number: ${data.CompNo}`);
+      setHardCopyDecision('');
+      setHardCopyDate('');
       reload();
     } catch (ex) {
       popup.error(ex?.response?.data?.error || 'Failed to mark hard copy received.');
@@ -3522,24 +3533,69 @@ export default function ComplaintDetail() {
               <strong>{c.CompNo}</strong>. The final complaint number will be generated after the signed hard copy is received.
             </div>
             {canManageComplaintActions && (
-              <div className="row g-3 align-items-end">
+              <div className="row g-3">
                 <div className="col-md-4">
-                  <label className="form-label small fw-semibold">Date of Hard Copy Received</label>
-                  <input
-                    type="date"
-                    className="form-control"
-                    value={hardCopyDate}
-                    onChange={(e) => setHardCopyDate(e.target.value)}
-                  />
+                  <label className="form-label small fw-semibold">Hard Copy Received?</label>
+                  <div className="d-flex gap-4 pt-1">
+                    <div className="form-check">
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name="hardCopyDecision"
+                        id="hardCopyYes"
+                        value="yes"
+                        checked={hardCopyDecision === 'yes'}
+                        onChange={(e) => setHardCopyDecision(e.target.value)}
+                        disabled={hardCopyBusy}
+                      />
+                      <label className="form-check-label" htmlFor="hardCopyYes">Yes</label>
+                    </div>
+                    <div className="form-check">
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name="hardCopyDecision"
+                        id="hardCopyNo"
+                        value="no"
+                        checked={hardCopyDecision === 'no'}
+                        onChange={(e) => setHardCopyDecision(e.target.value)}
+                        disabled={hardCopyBusy}
+                      />
+                      <label className="form-check-label" htmlFor="hardCopyNo">No</label>
+                    </div>
+                  </div>
                 </div>
-                <div className="col-md-8 d-flex flex-wrap gap-2">
-                  <button className="btn btn-success" type="button" disabled={hardCopyBusy} onClick={markHardCopyReceived}>
-                    <i className="bi bi-check2-circle me-1" />Yes, Hard Copy Received
-                  </button>
-                  <button className="btn btn-outline-primary" type="button" disabled={hardCopyBusy} onClick={sendHardCopyReminder}>
-                    <i className="bi bi-send me-1" />Send Reminder
-                  </button>
+                {hardCopyDecision === 'yes' && (
+                  <div className="col-md-4">
+                    <label className="form-label small fw-semibold">Date of Hard Copy Received</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={hardCopyDate}
+                      onChange={(e) => setHardCopyDate(e.target.value)}
+                      disabled={hardCopyBusy}
+                    />
+                  </div>
+                )}
+                <div className="col-md-4 d-flex flex-wrap gap-2 align-items-end">
+                  {hardCopyDecision === 'yes' && (
+                    <button className="btn btn-success" type="button" disabled={hardCopyBusy} onClick={markHardCopyReceived}>
+                      <i className="bi bi-check2-circle me-1" />Confirm &amp; Generate Complaint Number
+                    </button>
+                  )}
+                  {hardCopyDecision === 'no' && (
+                    <button className="btn btn-outline-primary" type="button" disabled={hardCopyBusy} onClick={sendHardCopyReminder}>
+                      <i className="bi bi-send me-1" />Send Reminder
+                    </button>
+                  )}
                 </div>
+                {hardCopyDecision === 'no' && (
+                  <div className="col-12">
+                    <div className="alert alert-warning small mb-0">
+                      Hard copy is not received. The complaint will remain pending with temporary number <strong>{c.CompNo}</strong>.
+                    </div>
+                  </div>
+                )}
                 {Number(c.HardCopyReminderCount) > 0 && (
                   <div className="col-12 small text-muted">
                     Reminders sent: {Number(c.HardCopyReminderCount)}
