@@ -61,7 +61,7 @@ const FULL_UT = [1, 4];
 const VIEW_UT = [1, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14];
 const REPORTS_UT = [1, 4, 5, 6, 7, 8, 10];
 const MGMT_UT = [1, 4]; // Master Data / Board Formation / Agenda Generate are withheld from BOD (legacy Role 6 has none)
-const MY_COMPLAINTS_UT = [1, 2, 3, 4];
+const MY_COMPLAINTS_UT = [1, 2, 3, 4, 14];
 const MEMBER_REPORTS_UT = [1, 2, 4];
 // Parties (UserType 2 / 3), DD and the Sub SO (offline complaints) can file.
 const FILE_UT = [1, 2, 3, 4, 14];

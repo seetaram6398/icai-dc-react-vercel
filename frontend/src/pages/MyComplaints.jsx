@@ -24,15 +24,16 @@ function MyComplaints() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (statusIds) params.set('statusIds', statusIds);
-    if (complainantOnly || !isRespondent) params.set('complainantId', user.UserID);
-    else params.set('respondentFor', user.Email);
+    params.set('includeDrafts', '1');
+    if (ut !== 14 && (complainantOnly || !isRespondent)) params.set('complainantId', user.UserID);
+    else if (isRespondent) params.set('respondentFor', user.Email);
     setLoading(true);
     api
       .get(`/complaints?${params.toString()}`)
       .then((res) => setRows(res.data))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [statusIds, complainantOnly, user?.UserID, user?.Email, isRespondent]);
+  }, [statusIds, complainantOnly, user?.UserID, user?.Email, isRespondent, ut]);
 
   return (
     <div>
@@ -46,7 +47,7 @@ function MyComplaints() {
                 ? 'Complaints filed against your firm'
                 : isRespondent
                   ? 'Complaints filed by you or where you are the respondent / answerable member'
-                  : 'Complaints filed by you'}
+                  : 'Complaints filed by you. Saved drafts appear here with a Resume button.'}
           </small>
         </div>
         {canFileComplaint && (
@@ -74,31 +75,41 @@ function MyComplaints() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((c) => (
-                  <tr key={c.CompID} className="clickable" onClick={() => navigate(`/complaints/${c.CompID}`)}>
-                    <td className="fw-semibold">{c.CompNo}</td>
-                    <td>
-                      {c.IsFirm ? (c.NameofFirm || c.ResName) : c.ResName}
-                      {c.IsFirm && (c.FirmNo || c.ResRegistrationNo) ? ` (${c.FirmNo || c.ResRegistrationNo})` : ''}
-                    </td>
-                    <td>{c.CompTypeName || '-'}</td>
-                    <td><span className="badge text-bg-primary">{statusText(c.StatusName)}</span></td>
-                    <td>{c.EntryDate ? new Date(c.EntryDate).toLocaleDateString() : '-'}</td>
-                    <td className="text-center">
-                      <span className={`badge ${Number(c.DaysSinceEntry) > 30 ? 'text-bg-danger' : 'text-bg-success'}`}>
-                        {c.DaysSinceEntry}d
-                      </span>
-                    </td>
-                    <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        className="btn btn-sm btn-outline-primary"
-                        onClick={() => navigate(`/complaints/${c.CompID}`)}
-                      >
-                        <i className="bi bi-eye me-1"></i>View
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((c) => {
+                  const isDraft = Number(c.IsTemp) === 1;
+                  const openHref = isDraft ? `/file-complaint?edit=${c.CompID}&draft=1` : `/complaints/${c.CompID}`;
+                  return (
+                    <tr key={c.CompID} className="clickable" onClick={() => navigate(openHref)}>
+                      <td className="fw-semibold">{c.CompNo}</td>
+                      <td>
+                        {c.IsFirm ? (c.NameofFirm || c.ResName) : c.ResName}
+                        {c.IsFirm && (c.FirmNo || c.ResRegistrationNo) ? ` (${c.FirmNo || c.ResRegistrationNo})` : ''}
+                      </td>
+                      <td>{c.CompTypeName || '-'}</td>
+                      <td>
+                        {isDraft
+                          ? <span className="badge text-bg-warning">Draft - Not Submitted</span>
+                          : <span className="badge text-bg-primary">{statusText(c.StatusName)}</span>}
+                      </td>
+                      <td>{c.EntryDate ? new Date(c.EntryDate).toLocaleDateString() : '-'}</td>
+                      <td className="text-center">
+                        <span className={`badge ${Number(c.DaysSinceEntry) > 30 ? 'text-bg-danger' : 'text-bg-success'}`}>
+                          {c.DaysSinceEntry}d
+                        </span>
+                      </td>
+                      <td className="text-end" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          className={`btn btn-sm ${isDraft ? 'btn-warning' : 'btn-outline-primary'}`}
+                          onClick={() => navigate(openHref)}
+                        >
+                          {isDraft
+                            ? <><i className="bi bi-pencil-square me-1"></i>Resume</>
+                            : <><i className="bi bi-eye me-1"></i>View</>}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {rows.length === 0 && (
                   <tr>
                     <td colSpan="7" className="text-center text-muted py-4">
