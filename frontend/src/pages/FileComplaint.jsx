@@ -1042,10 +1042,10 @@ export default function FileComplaint({ informationMode = false }) {
     if (!form.stateId) return 'Please select State';
     if (!form.cityId) return 'Please select City';
     if (!isValidPincode(form.pincode)) return 'Please enter valid 6-digit Pincode';
-    if (!form.identityType) return 'Please select Identity Type';
-    const identityErr = validateIdentityNumber(form.identityType, form.aadharNo);
-    if (identityErr) return identityErr;
-    if (!form.aadharPhoto) return `Please upload ${identityTypeLabel(form.identityType)} Photo`;
+    if (form.identityType && String(form.aadharNo || '').trim()) {
+      const identityErr = validateIdentityNumber(form.identityType, form.aadharNo);
+      if (identityErr) return identityErr;
+    }
     if (!isSubSO && !isInformant && !form.complaintantSignature) return 'Please upload Complainant Signature';
 
     if (form.resType === 'member') {
@@ -1520,14 +1520,14 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" value={form.complainantRegion || ''} readOnly />
             </div>
             <div className="col-md-4">
-              <label className="form-label">Identity Type<span className="req-asterisk"> *</span></label>
+              <label className="form-label">Identity Type</label>
               <select className="form-select" value={form.identityType} onChange={set('identityType')}>
                 <option value="">-- Select Identity --</option>
                 {IDENTITY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
             <div className="col-md-4">
-              <label className="form-label">Identity Number<span className="req-asterisk"> *</span></label>
+              <label className="form-label">Identity Number</label>
               <input
                 className="form-control"
                 maxLength={30}
@@ -1546,7 +1546,6 @@ export default function FileComplaint({ informationMode = false }) {
                 hint={`${IMAGE_HINT}\nUploaded with duly signed.`}
                 accept=".png,.jpg,.jpeg"
                 sizeMB={0.5}
-                required
                 preview
                 type="aadhar"
                 current={form.aadharPhoto}
