@@ -598,6 +598,7 @@ async function buildComplaintPdf(id, opts) {
   let templateRows;
   {
     const IC = [490, 3960, 605, 4824].map((w) => (CW * w) / 9879);
+    const LABEL_W = IC[1] + IC[2];
     const plainA = [CW / 2, CW / 2];
     const plainB = [(CW * 4608) / 9792, (CW * 5184) / 9792];
     const INFO_BORDER = rgb(0.2, 0.2, 0.2);
@@ -664,56 +665,49 @@ async function buildComplaintPdf(id, opts) {
       {
         cells: [
           cbox(IC[0], '1.', { align: 'c' }),
-          cbox(IC[1], `Name of the ${who}:(with membership number, if member of Institute of Chartered Accountants of India)`),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, `Name of the ${who}:(with membership number, if member of Institute of Chartered Accountants of India)`),
           cbox(IC[3], [sanitize(c.Name) || dot216, mrn ? `(Membership No.: ${mrn})` : ''].filter(Boolean).join('\n')),
         ],
       },
       {
         cells: [
           cbox(IC[0], '2.', { align: 'c' }),
-          cbox(IC[1], `Name of the member/firm against whom ${matter} is being made:(with membership number/registration number of the firm, if known)`),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, `Name of the member/firm against whom ${matter} is being made:(with membership number/registration number of the firm, if known)`),
           cbox(IC[3], [sanitize(c.ResName) || dot216, resRegNo ? `(${resRegNo})` : ''].filter(Boolean).join('\n')),
         ],
       },
       {
         cells: [
           cbox(IC[0], '3.', { align: 'c' }),
-          cbox(IC[1], `Latest address of the ${who.toLowerCase()} for communication`),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, `Latest address of the ${who.toLowerCase()} for communication`),
           cbox(IC[3], [compAddressFull || dot216, compStateCity, `Pin Code: ${sanitize(c.Pincode) || pin24}`].filter(Boolean).join('\n')),
         ],
       },
       {
         cells: [
           cbox(IC[0], '4.', { align: 'c' }),
-          cbox(IC[1], `Last available professional address of the Member or the firm against whom the ${matter} is made`),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, `Last available professional address of the Member or the firm against whom the ${matter} is made`),
           cbox(IC[3], `${resProfFull}\nPin Code: ${pin24}`),
         ],
       },
       {
         cells: [
           cbox(IC[0], '5.', { align: 'c' }),
-          cbox(IC[1], 'Particulars of allegation(s) serially numbered together with corresponding clause/part of the relevant Schedule(s), or\nParticulars of allegation(s) serially numbered together with clause/part of the relevant Schedule(s) under which the alleged acts of commission or omission or both would fall'),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, 'Particulars of allegation(s) serially numbered together with corresponding clause/part of the relevant Schedule(s), or\nParticulars of allegation(s) serially numbered together with clause/part of the relevant Schedule(s) under which the alleged acts of commission or omission or both would fall'),
           cbox(IC[3], allegationText),
         ],
       },
       {
         cells: [
           cbox(IC[0], '6.', { align: 'c' }),
-          cbox(IC[1], 'Particulars of evidence(s) adduced in support of the allegation(s) made'),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, 'Particulars of evidence(s) adduced in support of the allegation(s) made'),
           cbox(IC[3], evidenceText),
         ],
       },
       {
         cells: [
           cbox(IC[0], '7.', { align: 'c' }),
-          cbox(IC[1], 'Name(s) of person who have knowledge of the facts of the case'),
-          cbox(IC[2], ''),
+          cbox(LABEL_W, 'Name(s) of person who have knowledge of the facts of the case'),
           cbox(IC[3], personText),
         ],
       },
