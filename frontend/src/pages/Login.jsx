@@ -4,15 +4,21 @@ import { useAuth } from '../context/AuthContext';
 import { usePopups } from '../components/Popup';
 import './Login.css';
 
-const CAPTCHA_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+// Old captcha (commented out in favour of Cloudflare Turnstile)
+// const CAPTCHA_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+//
+// function genCaptchaString() {
+//   let s = '';
+//   for (let i = 0; i < 6; i++) {
+//     s += CAPTCHA_CHARS[Math.floor(Math.random() * CAPTCHA_CHARS.length)];
+//   }
+//   return s;
+// }
 
-function genCaptchaString() {
-  let s = '';
-  for (let i = 0; i < 6; i++) {
-    s += CAPTCHA_CHARS[Math.floor(Math.random() * CAPTCHA_CHARS.length)];
-  }
-  return s;
-}
+const TURNSTILE_SITE_KEY =
+  import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGayDRoCJ-FRxVJG';
+const TURNSTILE_SCRIPT_SRC =
+  'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
 function defaultLanding(u) {
   if ([15, 16].includes(Number(u?.UserType))) return '/informant-register';
@@ -30,26 +36,86 @@ export default function Login() {
   const { token, user, requestOTP, loginWithOTP } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const canvasRef = useRef(null);
+  // const canvasRef = useRef(null);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
   const popup = usePopups();
 
-  // captcha (matches the ASPX session captcha: it persists across steps and is
-  // re-validated on both Send OTP and Login clicks)
-  const [captchaText, setCaptchaText] = useState('');
-  const [captcha, setCaptcha] = useState('');
+  // Cloudflare Turnstile captcha
+  const turnstileRef = useRef(null);
+  const turnstileWidgetId = useRef(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileLoaded, setTurnstileLoaded] = useState(false);
 
-  const refreshCaptcha = () => {
-    setCaptchaText(genCaptchaString());
-    setCaptcha('');
-  };
+  // Old captcha (commented out in favour of Cloudflare Turnstile)
+  // const [captchaText, setCaptchaText] = useState('');
+  // const [captcha, setCaptcha] = useState('');
+  //
+  // const refreshCaptcha = () => {
+  //   setCaptchaText(genCaptchaString());
+  //   setCaptcha('');
+  // };
+  //
+  // useEffect(() => {
+  //   refreshCaptcha();
+  // }, []);
 
+  // Load the Turnstile script once (render is explicit so we control the widget).
   useEffect(() => {
-    refreshCaptcha();
+    if (window.turnstile) {
+      setTurnstileLoaded(true);
+      return;
+    }
+    let script = document.querySelector(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
+    const onLoad = () => setTurnstileLoaded(true);
+    if (script) {
+      script.addEventListener('load', onLoad);
+      return () => script.removeEventListener('load', onLoad);
+    }
+    script = document.createElement('script');
+    script.src = TURNSTILE_SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    script.addEventListener('load', onLoad);
+    document.head.appendChild(script);
+    return () => script.removeEventListener('load', onLoad);
   }, []);
+
+  // Render the widget on the email step and tear it down when leaving the step.
+  useEffect(() => {
+    if (step !== 1 || !turnstileLoaded || !turnstileRef.current || !window.turnstile) return;
+    setTurnstileToken('');
+    turnstileWidgetId.current = window.turnstile.render(turnstileRef.current, {
+      sitekey: TURNSTILE_SITE_KEY,
+      theme: 'light',
+      callback: (token) => setTurnstileToken(token),
+      'expired-callback': () => setTurnstileToken(''),
+      'error-callback': () => setTurnstileToken(''),
+    });
+    return () => {
+      if (turnstileWidgetId.current !== null && window.turnstile) {
+        try {
+          window.turnstile.remove(turnstileWidgetId.current);
+        } catch {
+          // ignore
+        }
+        turnstileWidgetId.current = null;
+      }
+    };
+  }, [step, turnstileLoaded]);
+
+  const resetTurnstile = () => {
+    setTurnstileToken('');
+    if (window.turnstile && turnstileWidgetId.current !== null) {
+      try {
+        window.turnstile.reset(turnstileWidgetId.current);
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   // Already signed in? Login/Register are for logged-out users only.
   // Guard on pathname so this never overrides handleVerify's own navigation
@@ -60,81 +126,69 @@ export default function Login() {
     }
   }, [token, user, location.pathname]);
 
-  useEffect(() => {
-    const c = canvasRef.current;
-    if (!c || !captchaText) return;
-    const ctx = c.getContext('2d');
-    const W = 140;
-    const H = 48;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#eef3f8';
-    ctx.fillRect(0, 0, W, H);
-
-    for (let i = 0; i < 5; i++) {
-      ctx.strokeStyle = `rgba(${Math.floor(Math.random() * 150)},${Math.floor(Math.random() * 150)},${Math.floor(Math.random() * 150)},0.5)`;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.random() * W, Math.random() * H);
-      ctx.lineTo(Math.random() * W, Math.random() * H);
-      ctx.stroke();
-    }
-
-    captchaText.split('').forEach((ch, i) => {
-      ctx.save();
-      ctx.translate(16 + i * 19, 33);
-      ctx.rotate((Math.random() - 0.5) * 0.55);
-      ctx.font = `700 ${22 + Math.floor(Math.random() * 6)}px Verdana`;
-      ctx.fillStyle = `rgb(${Math.floor(Math.random() * 100)},${Math.floor(Math.random() * 100)},${Math.floor(Math.random() * 160)})`;
-      ctx.fillText(ch, 0, 0);
-      ctx.restore();
-    });
-
-    for (let i = 0; i < 30; i++) {
-      ctx.fillStyle = `rgba(${Math.floor(Math.random() * 180)},${Math.floor(Math.random() * 180)},${Math.floor(Math.random() * 180)},0.6)`;
-      ctx.beginPath();
-      ctx.arc(Math.random() * W, Math.random() * H, 1, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }, [captchaText]);
-
-  const checkCaptcha = () => {
-    const ok = String(captcha).trim().toLowerCase() === captchaText.toLowerCase();
-    if (!ok) {
-      popup.warning('Invalid Captcha...');
-      refreshCaptcha();
-    }
-    return ok;
-  };
+  // Old captcha (commented out in favour of Cloudflare Turnstile)
+  // useEffect(() => {
+  //   const c = canvasRef.current;
+  //   if (!c || !captchaText) return;
+  //   const ctx = c.getContext('2d');
+  //   const W = 140;
+  //   const H = 48;
+  //   ctx.clearRect(0, 0, W, H);
+  //   ctx.fillStyle = '#eef3f8';
+  //   ctx.fillRect(0, 0, W, H);
+  //
+  //   for (let i = 0; i < 5; i++) {
+  //     ctx.strokeStyle = `rgba(${Math.floor(Math.random() * 150)},${Math.floor(Math.random() * 150)},${Math.floor(Math.random() * 150)},0.5)`;
+  //     ctx.lineWidth = 1;
+  //     ctx.beginPath();
+  //     ctx.moveTo(Math.random() * W, Math.random() * H);
+  //     ctx.lineTo(Math.random() * W, Math.random() * H);
+  //     ctx.stroke();
+  //   }
+  //
+  //   captchaText.split('').forEach((ch, i) => {
+  //     ctx.save();
+  //     ctx.translate(16 + i * 19, 33);
+  //     ctx.rotate((Math.random() - 0.5) * 0.55);
+  //     ctx.font = `700 ${22 + Math.floor(Math.random() * 6)}px Verdana`;
+  //     ctx.fillStyle = `rgb(${Math.floor(Math.random() * 100)},${Math.floor(Math.random() * 100)},${Math.floor(Math.random() * 160)})`;
+  //     ctx.fillText(ch, 0, 0);
+  //     ctx.restore();
+  //   });
+  //
+  //   for (let i = 0; i < 30; i++) {
+  //     ctx.fillStyle = `rgba(${Math.floor(Math.random() * 180)},${Math.floor(Math.random() * 180)},${Math.floor(Math.random() * 180)},0.6)`;
+  //     ctx.beginPath();
+  //     ctx.arc(Math.random() * W, Math.random() * H, 1, 0, Math.PI * 2);
+  //     ctx.fill();
+  //   }
+  // }, [captchaText]);
+  //
+  // const checkCaptcha = () => {
+  //   const ok = String(captcha).trim().toLowerCase() === captchaText.toLowerCase();
+  //   if (!ok) {
+  //     popup.warning('Invalid Captcha...');
+  //     refreshCaptcha();
+  //   }
+  //   return ok;
+  // };
 
   const CaptchaField = (
     <div className="login-field">
       <label>Verification</label>
-      <div className="login-captcha-row">
-        <span className="login-captcha-box">
-          <canvas ref={canvasRef} width="140" height="48" />
-        </span>
-        <button type="button" className="login-captcha-refresh" onClick={refreshCaptcha}>
-          <i className="bi bi-arrow-clockwise" /> Refresh
-        </button>
-      </div>
-      <input
-        className="login-input"
-        placeholder="Enter CAPTCHA"
-        value={captcha}
-        onChange={(e) => setCaptcha(e.target.value)}
-        maxLength={6}
-        autoComplete="off"
-        required
-      />
+      <div ref={turnstileRef} className="login-turnstile" />
     </div>
   );
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (!checkCaptcha()) return;
+    if (!turnstileToken) {
+      popup.warning('Please complete the CAPTCHA verification');
+      return;
+    }
     setBusy(true);
     try {
-      const res = await requestOTP(email);
+      const res = await requestOTP(email, turnstileToken);
       if (res.emailSent === false && res.otp) {
         popup.info(`Email delivery failed. Development OTP: ${res.otp}`);
       } else if (res.emailSent === false) {
@@ -145,6 +199,7 @@ export default function Login() {
       setStep(2);
     } catch (ex) {
       popup.error(ex.response?.data?.error || 'Failed to send OTP');
+      resetTurnstile();
     } finally {
       setBusy(false);
     }
@@ -309,7 +364,7 @@ export default function Login() {
               <button
                 type="button"
                 className="login-btn-link"
-                onClick={() => { setStep(1); setOtp(''); refreshCaptcha(); }}
+                onClick={() => { setStep(1); setOtp(''); resetTurnstile(); }}
               >
                 <i className="bi bi-arrow-left" /> Change email
               </button>

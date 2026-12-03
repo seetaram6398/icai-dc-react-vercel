@@ -7,6 +7,32 @@ const { ensureRespondentUserByEmail } = require('../services/respondent');
 
 const router = express.Router();
 
+// Cloudflare Turnstile captcha verification (DC login).
+const TURNSTILE_SECRET_KEY =
+  process.env.TURNSTILE_SECRET_KEY || '0x4AAAAAAGayDQ0dECXq9RTdUUJ6EKDTGEM';
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+async function verifyTurnstile(token, remoteip) {
+  if (!token) return false;
+  try {
+    const body = new URLSearchParams({
+      secret: TURNSTILE_SECRET_KEY,
+      response: String(token),
+    });
+    if (remoteip) body.append('remoteip', remoteip);
+    const resp = await fetch(TURNSTILE_VERIFY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+    const data = await resp.json();
+    return !!data.success;
+  } catch (e) {
+    console.error('Turnstile verification failed:', e);
+    return false;
+  }
+}
+
 /**
  * POST /api/auth/member-lookup
  * Body: { membershipNo, dob } (dob as yyyy-MM-dd)
@@ -38,6 +64,12 @@ router.post('/request-otp', async (req, res) => {
   try {
     const email = (req.body.email || '').trim();
     if (!email) return res.status(400).json({ error: 'Email is required' });
+
+    // Server-side Cloudflare Turnstile check (single-use token).
+    const turnstileOk = await verifyTurnstile(req.body.turnstileToken, req.ip);
+    if (!turnstileOk) {
+      return res.status(400).json({ error: 'Captcha verification failed. Please try again.' });
+    }
 
     let user = (await query(
       'SELECT UserID, Email, NameOfTheUser, IsDeactivated FROM tbl_Users WHERE LOWER(LTRIM(RTRIM(Email)))=LOWER(LTRIM(RTRIM(@email)))',

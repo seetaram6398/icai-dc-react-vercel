@@ -320,7 +320,12 @@
   margin-top: 0.35rem;
 }
 
-/* --- Captcha (matches ASPX login captcha behaviour) --- */
+/* --- Cloudflare Turnstile captcha --- */
+.login-turnstile {
+  min-height: 65px;
+}
+
+/* Old captcha (commented out in favour of Cloudflare Turnstile) */
 .login-captcha-row {
   display: flex;
   align-items: center;

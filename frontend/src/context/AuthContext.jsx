@@ -125,8 +125,8 @@ export function AuthProvider({ children }) {
     return fullUser;
   };
 
-  const requestOTP = async (email) => {
-    const { data } = await api.post('/auth/request-otp', { email });
+  const requestOTP = async (email, turnstileToken) => {
+    const { data } = await api.post('/auth/request-otp', { email, turnstileToken });
     return data;
   };
 
