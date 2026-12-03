@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import { uploadFile } from '../api/upload';
@@ -329,8 +329,6 @@ export default function FileComplaint({ informationMode = false }) {
   const [answerableMembers, setAnswerableMembers] = useState([]);
 
   const [busy, setBusy] = useState(false);
-  const [payNowBusy, setPayNowBusy] = useState(false);
-  const gatewayFormRef = useRef(null);
   const popup = usePopups();
 
   const set = (k) => (e) => {
@@ -1226,46 +1224,6 @@ export default function FileComplaint({ informationMode = false }) {
     }
   };
 
-  const handlePayNow = async () => {
-    const amount = Number(form.taxableAmount || '2950');
-    if (!Number.isFinite(amount) || amount <= 0) {
-      popup.error('Please enter a valid Taxable Amount');
-      return;
-    }
-    const gatewayWindow = window.open('', 'icai_payment_gateway');
-    if (!gatewayWindow) {
-      popup.warning('Please allow pop-ups to open the payment gateway.');
-      return;
-    }
-    setPayNowBusy(true);
-    try {
-      const { data } = await api.post('/payment/initiate', {
-        amount,
-        name: form.name,
-        email: form.email,
-        phone: form.mobile,
-        productInfo: 'ICAI Disciplinary Form Fee',
-      });
-      const gatewayForm = gatewayFormRef.current;
-      gatewayForm.action = data.actionUrl;
-      gatewayForm.target = gatewayWindow.name;
-      gatewayForm.innerHTML = '';
-      Object.entries(data.fields || {}).forEach(([key, value]) => {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = key;
-        input.value = value;
-        gatewayForm.appendChild(input);
-      });
-      gatewayForm.submit();
-      gatewayWindow.focus();
-    } catch (err) {
-      gatewayWindow.close();
-      popup.error(err?.response?.data?.error || 'Unable to start the payment. Please try again.');
-      setPayNowBusy(false);
-    }
-  };
-
   const goBack = () => navigate(-1);
 
   const formTitle = isInformant
@@ -1277,10 +1235,6 @@ export default function FileComplaint({ informationMode = false }) {
   const ctLabel = compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
   const isGovType = GOV_COMP_TYPE_LABELS.includes(ctLabel);
   const vp = verificationParts(form.verificationDate);
-  const offlinePaymentDetailsFilled = [
-    'paymentMode', 'paymentDate', 'transRefNo', 'instrumentNo',
-    'instrumentDate', 'taxableAmount', 'taxRate', 'paymentDetails',
-  ].every((key) => String(form[key] ?? '').trim() !== '');
 
   return (
     <div>
@@ -1955,25 +1909,6 @@ export default function FileComplaint({ informationMode = false }) {
               </div>
             </div>
           )}
-          {!isGovType && isSubSO && (
-            <div className="d-flex justify-content-end align-items-center gap-2 mt-3">
-              {!offlinePaymentDetailsFilled && (
-                <span className="small text-muted">Fill all mandatory payment details to continue.</span>
-              )}
-              <button
-                type="button"
-                className="btn btn-success btn-sm"
-                disabled={!offlinePaymentDetailsFilled || payNowBusy}
-                onClick={handlePayNow}
-              >
-                {payNowBusy ? (
-                  <><span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" />Redirecting...</>
-                ) : (
-                  <><i className="bi bi-box-arrow-up-right me-1"></i>Pay Now</>
-                )}
-              </button>
-            </div>
-          )}
         </div>
       </div>
       )}
@@ -2086,7 +2021,6 @@ export default function FileComplaint({ informationMode = false }) {
           Saved drafts appear in My Complaints &gt; Drafts, where you can resume and submit them.
         </div>
       )}
-      <form ref={gatewayFormRef} method="POST" style={{ display: 'none' }} />
     </div>
   );
 }
