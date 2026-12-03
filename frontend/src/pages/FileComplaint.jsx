@@ -1779,7 +1779,7 @@ export default function FileComplaint({ informationMode = false }) {
         <div className="card-body">
           <div className="row g-3 mb-2">
             <div className="col-md-3">
-              <label className="form-label">Name of Person (Optional)</label>
+              <label className="form-label">Name of Person</label>
               <input className="form-control" value={personName} onChange={(e) => setPersonName(e.target.value)} />
             </div>
             <div className="col-md-3">
