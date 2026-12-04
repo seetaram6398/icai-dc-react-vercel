@@ -31,6 +31,7 @@ const UPLOAD_DIRS = {
   // Workflow attachments - the documents attached by the internal users while
   // the complaint moves through the stages.
   workflow: 'Workflow',
+  worksheet: 'InternalWorksheet',
 };
 
 const DOC_ROOT = path.join(__dirname, '..', '..', '..', 'Documents');

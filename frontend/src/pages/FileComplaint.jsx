@@ -1108,7 +1108,7 @@ export default function FileComplaint({ informationMode = false }) {
       if (!form.resCityId) return 'Please select Communication City';
     }
 
-    if (!form.briefAttachment && !String(form.briefStatement || '').trim()) {
+    if (!isInformant && !form.briefAttachment && !String(form.briefStatement || '').trim()) {
       return 'Please upload Brief Fact Statement or enter a remark';
     }
     if (scheduleList.length === 0) return 'Please add at least one allegation / misconduct';
@@ -1738,15 +1738,17 @@ export default function FileComplaint({ informationMode = false }) {
         <div className="card-body">
           <div className="row g-3">
             <div className="col-12">
-              <div className="small text-muted mb-2">
-                <span className="text-danger">*</span> Enter a remark or upload a file (at least one is mandatory; both are allowed).
-              </div>
-              <label className="form-label">Brief Fact Statement / Particular of Misconduct</label>
+              {!isInformant && (
+                <div className="small text-muted mb-2">
+                  <span className="text-danger">*</span> Enter a remark or upload a file (at least one is mandatory; both are allowed).
+                </div>
+              )}
+              <label className="form-label">{isInformant ? 'Brief Fact Allegation / Charges' : 'Brief Fact Statement / Particular of Misconduct'}</label>
               <textarea className="form-control" rows={6} value={form.briefStatement}
                 onChange={(e) => setForm({ ...form, briefStatement: e.target.value })}
-                placeholder="Enter brief fact statement / particulars of misconduct" />
+                placeholder={isInformant ? 'Enter brief fact allegation / charges' : 'Enter brief fact statement / particulars of misconduct'} />
               <div className="mt-3">
-                <FileUploadInput label="Brief Fact Statement / Particular of Misconduct (Upload File)" hint={`Uploaded with duly signed.\n${PDF_HINT}`}
+                <FileUploadInput label={isInformant ? 'Brief Fact Allegation / Charges (Upload File)' : 'Brief Fact Statement / Particular of Misconduct (Upload File)'} hint={`Uploaded with duly signed.\n${PDF_HINT}`}
                   accept=".pdf" sizeMB={10}
                   current={form.briefAttachment} onUpload={(path) => setForm({ ...form, briefAttachment: path })} />
               </div>
@@ -1755,7 +1757,30 @@ export default function FileComplaint({ informationMode = false }) {
         </div>
       </div>
 
+      {/* ===== INTERNAL WORKSHEET ===== */}
+      {isInformant && (
+        <div className="card mb-3">
+          <div className="card-header bg-warning text-dark fw-semibold"><i className="bi bi-clipboard-check me-2"></i>Internal Worksheet</div>
+          <div className="card-body">
+            <div className="row g-3">
+              <div className="col-md-6">
+                <FileUploadInput
+                  label="Attach Internal Worksheet"
+                  hint={"(Each file should be less than 15 MB) (.pdf, .doc, .docx, .xls, .xlsx file format supported)"}
+                  accept=".pdf,.doc,.docx,.xls,.xlsx"
+                  sizeMB={15}
+                  type="worksheet"
+                  current={form.internalWorksheet}
+                  onUpload={(path) => setForm({ ...form, internalWorksheet: path })}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ===== PERSONS HAVING KNOWLEDGE OF FACTS ===== */}
+      {!isInformant && (
       <div className="card mb-3">
         <div className="card-header bg-dark text-white fw-semibold"><i className="bi bi-people me-2"></i>Name of person who have knowledge of the facts of the case</div>
         <div className="card-body">
@@ -1792,6 +1817,7 @@ export default function FileComplaint({ informationMode = false }) {
           )}
         </div>
       </div>
+      )}
 
       {/* ===== MISCONDUCT SCHEDULE ===== */}
       <div className="card mb-3">
@@ -1864,12 +1890,7 @@ export default function FileComplaint({ informationMode = false }) {
         </div>
       </div>
 
-      {isInformant ? (
-        <div className="card mb-3">
-          <div className="card-header bg-secondary text-white fw-semibold"><i className="bi bi-info-circle me-2"></i>Fee Details</div>
-          <div className="card-body"><p className="text-muted mb-0">Fee Not Applicable for information records.</p></div>
-        </div>
-      ) : (
+      {!isInformant && (
       <div className="card mb-3">
         <div className="card-header bg-success text-white fw-semibold d-flex justify-content-between align-items-center">
           <span><i className="bi bi-credit-card me-2"></i>Payment Details</span>
