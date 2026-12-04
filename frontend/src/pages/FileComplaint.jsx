@@ -288,7 +288,7 @@ export default function FileComplaint({ informationMode = false }) {
   const [compCaptchaAnswer, setCompCaptchaAnswer] = useState('');
   const [compLookupBusy, setCompLookupBusy] = useState(false);
   const [complainantIsIcaiMember, setComplainantIsIcaiMember] = useState(
-    isSubSO || !!user?.MembershipNo || !!user?.CompMembershipNo ? 'yes' : 'no'
+    isSubSO || isInformant || !!user?.MembershipNo || !!user?.CompMembershipNo ? 'yes' : 'no'
   );
   // Preview saves the complaint as a draft (IsTemp=1). It is only considered
   // submitted, and auto-assigned to an SO, when the Submit button is pressed.
@@ -754,9 +754,9 @@ export default function FileComplaint({ informationMode = false }) {
   }, [form.resType]);
 
   useEffect(() => {
-    if (isSubSO) loadCompCaptcha();
+    if (isSubSO || isInformant) loadCompCaptcha();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSubSO]);
+  }, [isSubSO, isInformant]);
 
   const onGetMemberDetails = async () => {
     if (!memberRegNo) { popup.warning('Please enter Membership No'); return; }
@@ -1341,7 +1341,7 @@ export default function FileComplaint({ informationMode = false }) {
               </>
             )}
             */}
-            {!isInformant && isSubSO && (
+            {(isInformant || isSubSO) && (
               <div className="col-12">
                 <div className="border rounded bg-light p-3">
                   <div className="row g-2 mb-3">
@@ -1385,11 +1385,11 @@ export default function FileComplaint({ informationMode = false }) {
                           maxLength={20}
                           value={form.compMembershipNo}
                           onChange={set('compMembershipNo')}
-                          readOnly={!isSubSO && !!user?.MembershipNo}
+                          readOnly={!isSubSO && !isInformant && !!user?.MembershipNo}
                           placeholder="ICAI membership no"
                         />
                       </div>
-                      {isSubSO && (
+                      {(isInformant || isSubSO) && (
                         <>
                           <div className="col-6 col-md-2">
                             <label className="form-label mb-1">CAPTCHA</label>
@@ -1424,7 +1424,7 @@ export default function FileComplaint({ informationMode = false }) {
                         </>
                       )}
                       <div className="col-12">
-                        <div className="form-text mt-0">{isSubSO ? 'Enter ICAI membership number and CAPTCHA to fetch complainant details.' : 'Membership number is required for ICAI member complainants.'}</div>
+                        <div className="form-text mt-0">{(isSubSO || isInformant) ? 'Enter ICAI membership number and CAPTCHA to fetch complainant details.' : 'Membership number is required for ICAI member complainants.'}</div>
                       </div>
                     </div>
                   ) : (
@@ -1439,11 +1439,11 @@ export default function FileComplaint({ informationMode = false }) {
             )}
             <div className="col-md-4">
               <label className="form-label">Name<span className="req-asterisk"> *</span></label>
-              <input className="form-control" value={form.name} onChange={set('name')} readOnly={!isDD && !isSubSO} />
+              <input className="form-control" value={form.name} onChange={set('name')} readOnly={!isDD && !isSubSO && !isInformant} />
             </div>
             <div className="col-md-4">
               <label className="form-label">Email ID<span className="req-asterisk"> *</span></label>
-              <input type="email" className="form-control" maxLength={100} value={form.email} onChange={set('email')} readOnly={!isDD && !isSubSO} />
+              <input type="email" className="form-control" maxLength={100} value={form.email} onChange={set('email')} readOnly={!isDD && !isSubSO && !isInformant} />
             </div>
             <div className="col-md-2">
               <label className="form-label">Country Code<span className="req-asterisk"> *</span></label>
@@ -1453,7 +1453,7 @@ export default function FileComplaint({ informationMode = false }) {
             </div>
             <div className="col-md-3">
               <label className="form-label">Mobile No<span className="req-asterisk"> *</span></label>
-              <input className="form-control" value={form.mobile} onChange={set('mobile')} readOnly={!isDD && !isSubSO} inputMode="numeric" maxLength={String(form.countryCode) === '91' ? 10 : 15} />
+              <input className="form-control" value={form.mobile} onChange={set('mobile')} readOnly={!isDD && !isSubSO && !isInformant} inputMode="numeric" maxLength={String(form.countryCode) === '91' ? 10 : 15} />
             </div>
             <div className="col-md-2">
               <label className="form-label">STD Code</label>
