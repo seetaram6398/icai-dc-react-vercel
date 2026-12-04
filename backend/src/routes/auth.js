@@ -12,6 +12,8 @@ const TURNSTILE_SECRET_KEY = process.env.NODE_ENV !== 'production'
   ? '1x0000000000000000000000000000000AA'
   : (process.env.TURNSTILE_SECRET_KEY || '0x4AAAAAAGayDQ0dECXq9RTdUUJ6EKDTGEM');
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+// Temporarily disabled. Set to true to re-enable the login CAPTCHA check.
+const LOGIN_CAPTCHA_ENABLED = false;
 
 async function verifyTurnstile(token, remoteip) {
   if (!token) return false;
@@ -67,9 +69,11 @@ router.post('/request-otp', async (req, res) => {
     if (!email) return res.status(400).json({ error: 'Email is required' });
 
     // Server-side Cloudflare Turnstile check (single-use token).
-    const turnstileOk = await verifyTurnstile(req.body.turnstileToken, req.ip);
-    if (!turnstileOk) {
-      return res.status(400).json({ error: 'Captcha verification failed. Please try again.' });
+    if (LOGIN_CAPTCHA_ENABLED) {
+      const turnstileOk = await verifyTurnstile(req.body.turnstileToken, req.ip);
+      if (!turnstileOk) {
+        return res.status(400).json({ error: 'Captcha verification failed. Please try again.' });
+      }
     }
 
     let user = (await query(

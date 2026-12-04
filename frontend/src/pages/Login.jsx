@@ -21,6 +21,8 @@ const TURNSTILE_SITE_KEY = IS_LOCAL
   : (import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGayDRoCJ-FRxVJG');
 const TURNSTILE_SCRIPT_SRC =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+// Temporarily disabled. Set to true to re-enable the login CAPTCHA.
+const CAPTCHA_ENABLED = false;
 
 function defaultLanding(u) {
   if ([15, 16].includes(Number(u?.UserType))) return '/informant-register';
@@ -50,6 +52,8 @@ export default function Login() {
   const turnstileWidgetId = useRef(null);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileLoaded, setTurnstileLoaded] = useState(false);
+  const [turnstileLoadFailed, setTurnstileLoadFailed] = useState(false);
+  const [turnstileReloadKey, setTurnstileReloadKey] = useState(0);
 
   // Old captcha (commented out in favour of Cloudflare Turnstile)
   // const [captchaText, setCaptchaText] = useState('');
@@ -65,38 +69,93 @@ export default function Login() {
   // }, []);
 
   // Load the Turnstile script once (render is explicit so we control the widget).
+  // Poll for window.turnstile instead of relying only on the load event: the
+  // script may already be in the DOM (client-side navigation) and its load
+  // event can fire before we attach a listener.
   useEffect(() => {
+    if (!CAPTCHA_ENABLED) return;
+    let cancelled = false;
+    let pollId = null;
+    let failId = null;
+
+    const markReady = () => {
+      if (!cancelled && window.turnstile) {
+        setTurnstileLoaded(true);
+        setTurnstileLoadFailed(false);
+        if (pollId) clearInterval(pollId);
+        if (failId) clearTimeout(failId);
+      }
+    };
+
     if (window.turnstile) {
-      setTurnstileLoaded(true);
-      return;
+      markReady();
+      return () => { cancelled = true; };
     }
+
     let script = document.querySelector(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
-    const onLoad = () => setTurnstileLoaded(true);
-    if (script) {
-      script.addEventListener('load', onLoad);
-      return () => script.removeEventListener('load', onLoad);
+    if (!script) {
+      script = document.createElement('script');
+      script.src = TURNSTILE_SCRIPT_SRC;
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
     }
-    script = document.createElement('script');
-    script.src = TURNSTILE_SCRIPT_SRC;
-    script.async = true;
-    script.defer = true;
-    script.addEventListener('load', onLoad);
-    document.head.appendChild(script);
-    return () => script.removeEventListener('load', onLoad);
-  }, []);
+    script.addEventListener('load', markReady);
+    pollId = setInterval(markReady, 250);
+    failId = setTimeout(() => {
+      if (!cancelled && !window.turnstile) setTurnstileLoadFailed(true);
+    }, 10000);
+
+    return () => {
+      cancelled = true;
+      if (pollId) clearInterval(pollId);
+      if (failId) clearTimeout(failId);
+      script.removeEventListener('load', markReady);
+    };
+  }, [turnstileReloadKey]);
 
   // Render the widget on the email step and tear it down when leaving the step.
+  // Retries because the container/API can be momentarily unavailable.
   useEffect(() => {
-    if (step !== 1 || !turnstileLoaded || !turnstileRef.current || !window.turnstile) return;
-    setTurnstileToken('');
-    turnstileWidgetId.current = window.turnstile.render(turnstileRef.current, {
-      sitekey: TURNSTILE_SITE_KEY,
-      theme: 'light',
-      callback: (token) => setTurnstileToken(token),
-      'expired-callback': () => setTurnstileToken(''),
-      'error-callback': () => setTurnstileToken(''),
-    });
+    if (!CAPTCHA_ENABLED || step !== 1 || !turnstileLoaded) return;
+    let cancelled = false;
+    let retryId = null;
+
+    const renderWidget = () => {
+      if (cancelled) return;
+      const el = turnstileRef.current;
+      if (!el || !window.turnstile) {
+        retryId = setTimeout(renderWidget, 300);
+        return;
+      }
+      if (turnstileWidgetId.current !== null) {
+        try {
+          window.turnstile.remove(turnstileWidgetId.current);
+        } catch {
+          // ignore
+        }
+        turnstileWidgetId.current = null;
+      }
+      el.innerHTML = '';
+      try {
+        setTurnstileToken('');
+        turnstileWidgetId.current = window.turnstile.render(el, {
+          sitekey: TURNSTILE_SITE_KEY,
+          theme: 'light',
+          callback: (token) => setTurnstileToken(token),
+          'expired-callback': () => setTurnstileToken(''),
+          'error-callback': () => setTurnstileToken(''),
+        });
+        setTurnstileLoadFailed(false);
+      } catch {
+        retryId = setTimeout(renderWidget, 1000);
+      }
+    };
+
+    renderWidget();
     return () => {
+      cancelled = true;
+      if (retryId) clearTimeout(retryId);
       if (turnstileWidgetId.current !== null && window.turnstile) {
         try {
           window.turnstile.remove(turnstileWidgetId.current);
@@ -106,7 +165,18 @@ export default function Login() {
         turnstileWidgetId.current = null;
       }
     };
-  }, [step, turnstileLoaded]);
+  }, [step, turnstileLoaded, turnstileReloadKey]);
+
+  const retryTurnstile = () => {
+    setTurnstileToken('');
+    setTurnstileLoadFailed(false);
+    if (!window.turnstile) {
+      const existing = document.querySelector(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
+      if (existing) existing.remove();
+      setTurnstileLoaded(false);
+    }
+    setTurnstileReloadKey((k) => k + 1);
+  };
 
   const resetTurnstile = () => {
     setTurnstileToken('');
@@ -179,18 +249,29 @@ export default function Login() {
     <div className="login-field">
       <label>Verification</label>
       <div ref={turnstileRef} className="login-turnstile" />
+      {!turnstileLoaded && !turnstileLoadFailed && (
+        <small className="text-muted d-block mt-1">Loading CAPTCHA...</small>
+      )}
+      {turnstileLoadFailed && (
+        <div className="d-flex align-items-center gap-2 mt-1">
+          <small className="text-danger">CAPTCHA could not load.</small>
+          <button type="button" className="btn btn-link btn-sm p-0" onClick={retryTurnstile}>
+            Reload CAPTCHA
+          </button>
+        </div>
+      )}
     </div>
   );
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (!turnstileToken) {
+    if (CAPTCHA_ENABLED && !turnstileToken) {
       popup.warning('Please complete the CAPTCHA verification');
       return;
     }
     setBusy(true);
     try {
-      const res = await requestOTP(email, turnstileToken);
+      const res = await requestOTP(email, CAPTCHA_ENABLED ? turnstileToken : '');
       if (res.emailSent === false && res.otp) {
         popup.info(`Email delivery failed. Development OTP: ${res.otp}`);
       } else if (res.emailSent === false) {
@@ -315,7 +396,7 @@ export default function Login() {
                 <p className="login-hint">(OTP will be sent to registered email id for verification.)</p>
               </div>
 
-              {CaptchaField}
+              {CAPTCHA_ENABLED && CaptchaField}
 
               <button type="submit" className="login-btn login-btn-primary" disabled={busy}>
                 {busy ? (
