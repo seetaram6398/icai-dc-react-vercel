@@ -51,7 +51,7 @@ router.get('/:type', (req, res, next) => {
         params.o1 = Number(option1);
         break;
       case 7:
-        sqlStr = 'SELECT CityID AS value, UPPER(CityName) AS label FROM tbl_CityMaster WHERE StateID=@o1 ORDER BY CityName';
+        sqlStr = 'SELECT CityID AS value, UPPER(CityName) AS label FROM tbl_CityMaster WHERE StateID=@o1 AND IsActive=1 ORDER BY CityName';
         params.o1 = Number(option1);
         break;
       case 8:
@@ -66,7 +66,7 @@ router.get('/:type', (req, res, next) => {
         params.o1 = option1;
         break;
       case 11:
-        sqlStr = 'SELECT CityID AS value, UPPER(CityName) AS label FROM tbl_CityMaster ORDER BY CityName';
+        sqlStr = 'SELECT CityID AS value, UPPER(CityName) AS label FROM tbl_CityMaster WHERE IsActive=1 ORDER BY CityName';
         break;
       case 12:
         sqlStr = ([15, 16].includes(Number(req.user?.UserType)) || req.query.informationScope === 'information')

@@ -60,6 +60,7 @@ INSERT @ExpectedColumns (TableName, ColumnName) VALUES
  (N'tbl_NewComplaint', N'HardCopyReceivedDate'),
  (N'tbl_NewComplaint', N'HardCopyReminderCount'),
  (N'tbl_NewComplaint', N'HardCopyLastReminderDate'),
+ (N'tbl_CityMaster', N'IsActive'),
  (N'tbl_ComplaintDefect', N'RelevantColumn'),
  (N'tbl_PaymentTransaction', N'OrderID'),
  (N'tbl_PaymentTransaction', N'CompID'),
@@ -213,6 +214,12 @@ BEGIN TRY
     ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyReminderCount INT NOT NULL CONSTRAINT DF_tbl_NewComplaint_HardCopyReminderCount DEFAULT (0);
   IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyLastReminderDate') IS NULL
     ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyLastReminderDate DATETIME NULL;
+  IF COL_LENGTH(N'dbo.tbl_CityMaster', N'IsActive') IS NULL
+    ALTER TABLE dbo.tbl_CityMaster ADD IsActive BIT NOT NULL CONSTRAINT DF_tbl_CityMaster_IsActive DEFAULT (1);
+  IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'C_CityName' AND parent_object_id = OBJECT_ID(N'dbo.tbl_CityMaster'))
+    ALTER TABLE dbo.tbl_CityMaster DROP CONSTRAINT C_CityName;
+  IF NOT EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = N'UQ_tbl_CityMaster_State_City' AND parent_object_id = OBJECT_ID(N'dbo.tbl_CityMaster'))
+    ALTER TABLE dbo.tbl_CityMaster ADD CONSTRAINT UQ_tbl_CityMaster_State_City UNIQUE (StateID, CityName);
 
   IF NOT EXISTS (SELECT 1 FROM dbo.tbl_StatusMaster WHERE StatusID = 124)
     INSERT INTO dbo.tbl_StatusMaster (StatusID, StatusName, DisplayOrder) VALUES (124, N'Recommendation to Working Officer', 124);
