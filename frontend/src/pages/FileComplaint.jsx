@@ -378,7 +378,7 @@ export default function FileComplaint({ informationMode = false }) {
   }, [isGovEmp, user]);
 
   useEffect(() => {
-    if (user && !isDD && !isSubSO) {
+    if (user && !isDD && !isSubSO && !isInformant) {
       setForm((f) => {
         const stateObj = states.find((s) => String(s.value) === String(user.StateID));
         return {
@@ -409,7 +409,7 @@ export default function FileComplaint({ informationMode = false }) {
         api.get(`/masters/7?option1=${user.StateID}`).then((r) => setCities(r.data)).catch(() => {});
       }
     }
-  }, [user, isDD, isSubSO]);
+  }, [user, isDD, isSubSO, isInformant]);
 
   const loadCities = useCallback(async (stateId, setter) => {
     if (!stateId) { setter([]); return; }
