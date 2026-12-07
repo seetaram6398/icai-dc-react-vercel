@@ -39,7 +39,9 @@ async function sendMail(to, subject, html, attachments = []) {
 
   // Test/demo switch: route every message to a single mailbox instead of the
   // real user/respondent. The original recipient stays visible in the header.
-  const redirectTo = String(process.env.MAIL_REDIRECT_TO || '').trim();
+  // Defaults to seetaram@idiary.in when MAIL_REDIRECT_TO is not configured.
+  const DEFAULT_MAIL_REDIRECT = 'seetaram@idiary.in';
+  const redirectTo = String(process.env.MAIL_REDIRECT_TO || DEFAULT_MAIL_REDIRECT).trim() || DEFAULT_MAIL_REDIRECT;
   const actualTo = redirectTo || recipient;
 
   await mailer.sendMail({
