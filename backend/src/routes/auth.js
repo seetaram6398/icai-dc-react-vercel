@@ -334,36 +334,6 @@ router.get('/me', authMiddleware, async (req, res) => {
   }
 });
 
-// TEMP: seed Info Sub SO / Info SO accounts (remove after use)
-router.post('/__seedinfo', authMiddleware, async (req, res) => {
-  const targets = [
-    { email: 'infosubso@icai.in', name: 'Info Sub SO', userType: 15 },
-    { email: 'infoso@icai.in', name: 'Info SO', userType: 16 },
-  ];
-  const results = {};
-  try {
-    for (const u of targets) {
-      const existing = await query(
-        'SELECT UserID, UserType FROM tbl_Users WHERE LOWER(LTRIM(RTRIM(Email)))=@e',
-        { e: u.email.toLowerCase() }
-      );
-      if (existing.length) { results[u.email] = `exists (UserID ${existing[0].UserID}, type ${existing[0].UserType})`; continue; }
-      await executeNonQuery(
-        `INSERT INTO tbl_Users
-          (LoginID, NameOfTheUser, Email, Mob, MembershipNo, RegistrationNumber, DOB, IsICAIMember, IsGovEmp, UserType, IsVerify, IsDeactivated, OTP, RegisterDate,
-           City, MembershipType, NameOfOffice, RegulatorDesignation, GovernmentID, Address, Area, Landmark, StateID, CityID, Pincode, CountryCode, STDCode, LandlineNo, Region, CompType, RegulatorID, RegulatorName)
-         VALUES
-          (@email, @name, @email, @mob, NULL, NULL, NULL, 0, 0, @userType, 1, 0, '123456', GETDATE(),
-           NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`,
-        { email: u.email, name: u.name, mob: '0000000000', userType: u.userType }
-      );
-      results[u.email] = 'created';
-    }
-    res.json(results);
-  } catch (e) {
-    res.status(500).json({ error: e.message, results });
-  }
-});
 
 
 module.exports = router;
