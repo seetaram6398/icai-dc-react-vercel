@@ -367,4 +367,24 @@ router.get('/__diag', authMiddleware, async (req, res) => {
   res.json(out);
 });
 
+// TEMP MIGRATE (remove after debugging)
+router.post('/__migrate', authMiddleware, async (req, res) => {
+  const results = {};
+  const stmts = {
+    IsInformant: "IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'IsInformant') IS NULL ALTER TABLE dbo.tbl_NewComplaint ADD IsInformant BIT NOT NULL CONSTRAINT DF_tbl_NewComplaint_IsInformant DEFAULT (0)",
+    HardCopyReceivedDate: "IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyReceivedDate') IS NULL ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyReceivedDate DATETIME NULL",
+    HardCopyReminderCount: "IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyReminderCount') IS NULL ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyReminderCount INT NOT NULL CONSTRAINT DF_tbl_NewComplaint_HardCopyReminderCount DEFAULT (0)",
+    HardCopyLastReminderDate: "IF COL_LENGTH(N'dbo.tbl_NewComplaint', N'HardCopyLastReminderDate') IS NULL ALTER TABLE dbo.tbl_NewComplaint ADD HardCopyLastReminderDate DATETIME NULL",
+  };
+  for (const [name, sql] of Object.entries(stmts)) {
+    try {
+      await require('../config/db').executeNonQuery(sql, {});
+      results[name] = 'ok';
+    } catch (e) {
+      results[name] = 'ERR: ' + e.message;
+    }
+  }
+  res.json(results);
+});
+
 module.exports = router;
