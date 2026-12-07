@@ -334,34 +334,5 @@ router.get('/me', authMiddleware, async (req, res) => {
   }
 });
 
-// TEMP: inspect/repair complaint 1275 (remove after use)
-router.get('/__fix1275', authMiddleware, async (req, res) => {
-  try {
-    const comp = await query('SELECT CompID, CompNo, StatusID FROM tbl_NewComplaint WHERE CompID=1275');
-    const hist = await query(
-      `SELECT TOP 12 CompStatusID, StatusID, UserID, UserToID, StatusDate, Remarks
-       FROM tbl_ComplaintStatus WHERE CompaintID=1275 ORDER BY CompStatusID DESC`
-    );
-    const out = { comp: comp[0] || null, hist, redirectEnv: process.env.MAIL_REDIRECT_TO || null };
-    if (req.query.do === '1') {
-      const good = await query(
-        `SELECT TOP 1 StatusID FROM tbl_ComplaintStatus
-         WHERE CompaintID=1275 AND StatusID IS NOT NULL ORDER BY CompStatusID DESC`
-      );
-      if (good.length) {
-        await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=@s WHERE CompID=1275', { s: Number(good[0].StatusID) });
-        out.restoredStatusId = Number(good[0].StatusID);
-      }
-      const del = await executeNonQuery("DELETE FROM tbl_ComplaintStatus WHERE CompaintID=1275 AND StatusID IS NULL");
-      out.deletedNullRows = del;
-      const after = await query('SELECT CompID, StatusID FROM tbl_NewComplaint WHERE CompID=1275');
-      out.after = after[0] || null;
-    }
-    res.json(out);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
 
 module.exports = router;
