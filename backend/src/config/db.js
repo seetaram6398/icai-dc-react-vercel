@@ -185,6 +185,18 @@ async function executeReader(sqlText, params = {}) {
   return query(sqlText, params);
 }
 
+// Run a raw batch without named-parameter validation/registration. Used for
+// DDL (CREATE FUNCTION / PROCEDURE) whose text legitimately contains @names.
+async function rawQuery(sqlText) {
+  if (driver === 'mssql') {
+    const mssql = require('mssql');
+    const pool = await getPool();
+    const result = await pool.request().query(sqlText);
+    return result.recordset || [];
+  }
+  return odbcQuery(sqlText, []);
+}
+
 async function checkConnection() {
   await query('SELECT 1 AS ok');
   return true;
@@ -195,6 +207,7 @@ module.exports = {
   executeScalar,
   executeNonQuery,
   executeReader,
+  rawQuery,
   checkConnection,
   getConnectionString: () => connStr,
 };
