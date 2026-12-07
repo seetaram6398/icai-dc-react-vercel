@@ -334,4 +334,37 @@ router.get('/me', authMiddleware, async (req, res) => {
   }
 });
 
+// TEMP DIAG (remove after debugging)
+router.get('/__diag', authMiddleware, async (req, res) => {
+  const out = {};
+  try {
+    const cols = await query(
+      `SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_NAME IN ('tbl_NewComplaint','tbl_Users') ORDER BY TABLE_NAME, ORDINAL_POSITION`
+    );
+    out.newComplaintCols = cols.filter((c) => c.TABLE_NAME === 'tbl_NewComplaint').map((c) => `${c.COLUMN_NAME}:${c.DATA_TYPE}`);
+    out.usersCols = cols.filter((c) => c.TABLE_NAME === 'tbl_Users').map((c) => `${c.COLUMN_NAME}:${c.DATA_TYPE}`);
+  } catch (e) {
+    out.colsError = e.message;
+  }
+  const probe = async (name, sql, params) => {
+    try {
+      const r = await query(sql, params || {});
+      out[name] = { ok: true, count: r.length };
+    } catch (e) {
+      out[name] = { ok: false, error: e.message };
+    }
+  };
+  await probe('selectStarUsers', 'SELECT * FROM tbl_Users WHERE UserID=@id', { id: req.user.UserID });
+  await probe('firmQuery',
+    `SELECT TOP 1 1 AS v FROM tbl_NewComplaint
+     WHERE IsFirm=1 AND LOWER(LTRIM(RTRIM(ResEmailID)))=@email
+       AND ISNULL(IsInformant, 0) = 0 AND (IsTemp IS NULL OR IsTemp = 0)`,
+    { email: String(req.user.Email || '').toLowerCase() });
+  await probe('isTempInformant', 'SELECT TOP 1 IsTemp, IsInformant FROM tbl_NewComplaint');
+  await probe('statusJoin', 'SELECT TOP 1 sm.StatusID FROM tbl_StatusMaster sm');
+  await probe('complaintStatus', 'SELECT TOP 1 cs.CompaintID, cs.StatusDate FROM tbl_ComplaintStatus cs');
+  res.json(out);
+});
+
 module.exports = router;
