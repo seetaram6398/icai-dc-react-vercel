@@ -150,7 +150,7 @@ async function buildComplaintPdf(id, opts) {
     const docName = sanitize(r.DocumentID).trim();
     addAttachment(r.DocURL, /^na$/i.test(docName) || !docName ? 'Document/Evidence' : `Document/Evidence - ${docName}`);
   });
-  addAttachment(c.BriefAttachment, 'Brief Fact Statement');
+  addAttachment(c.BriefAttachment, 'Particulars of Allegations');
   addAttachment(c.MisconductAttachment, 'Particular of Misconduct');
   addAttachment(c.RegulatorAttachment, 'Authorization Letter');
   addAttachment(c.InvestigatingReport, 'Investigation Report');
@@ -501,11 +501,11 @@ async function buildComplaintPdf(id, opts) {
     { cells: [tcell(COLS[0], '3', { bold: true }), tcell(COLS[1], 'Members Answerable', { bold: true }), ansCols] },
 
     // 4. Particulars of Complaint
-    { cells: [tcell(COLS[0], '4', { bold: true }), tcell(COLS[1] + COLS[2], isInformation ? 'Particulars of Information' : 'Particulars of Complaint', { bold: true })] },
+    { cells: [tcell(COLS[0], '4', { bold: true }), tcell(COLS[1] + COLS[2], isInformation ? 'Particulars of Information' : 'Particulars of Allegations', { bold: true })] },
     { cells: [
       tcell(COLS[0], '(a)(*)'),
       tcell(COLS[1], 'Brief Statement of facts'),
-      tcell(COLS[2], `${detail(c.BriefStatement)}${c.BriefAttachment ? '\nDocument: Brief Fact Statement' : ''}`),
+      tcell(COLS[2], `${detail(c.BriefStatement)}${c.BriefAttachment ? '\nDocument: Particulars of Allegations' : ''}`),
     ]},
     { cells: [
       tcell(COLS[0], '(b)(*)'),

@@ -3887,10 +3887,10 @@ export default function ComplaintDetail() {
           )}
 
           {viewerIsInternal && (
-            <Section icon="bi-file-text" title="Particulars of Complaint">
+            <Section icon="bi-file-text" title="Particulars of Allegations">
               <div className="row g-3">
                 <div className="col-md-6">
-                  <div className="small fw-semibold mb-1">Brief Fact Statement (Remark)</div>
+                  <div className="small fw-semibold mb-1">Particulars of Allegations (Remark)</div>
                   <div className="text-muted" style={{ whiteSpace: 'pre-wrap' }}>
                     {c.BriefStatement || '—'}
                   </div>
@@ -3903,7 +3903,7 @@ export default function ComplaintDetail() {
                         rel="noreferrer"
                       >
                         <i className="bi bi-file-earmark-pdf me-1" />
-                        View Brief Fact Statement
+                        View Particulars of Allegations
                       </a>
                     ) : (
                       <span className="small text-muted">No document uploaded</span>

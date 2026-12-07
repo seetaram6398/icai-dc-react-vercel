@@ -1109,7 +1109,7 @@ export default function FileComplaint({ informationMode = false }) {
     }
 
     if (!isInformant && !form.briefAttachment && !String(form.briefStatement || '').trim()) {
-      return 'Please upload Brief Fact Statement or enter a remark';
+      return 'Please upload Particulars of Allegations or enter a remark';
     }
     if (scheduleList.length === 0) return 'Please add at least one allegation / misconduct';
 
@@ -1734,7 +1734,7 @@ export default function FileComplaint({ informationMode = false }) {
 
       {/* ===== PARTICULARS OF COMPLAINT ===== */}
       <div className="card mb-3">
-        <div className="card-header bg-info text-white fw-semibold"><i className="bi bi-file-text me-2"></i>Particulars of Complaint</div>
+        <div className="card-header bg-info text-white fw-semibold"><i className="bi bi-file-text me-2"></i>Particulars of Allegations</div>
         <div className="card-body">
           <div className="row g-3">
             <div className="col-12">
@@ -1743,12 +1743,12 @@ export default function FileComplaint({ informationMode = false }) {
                   <span className="text-danger">*</span> Enter a remark or upload a file (at least one is mandatory; both are allowed).
                 </div>
               )}
-              <label className="form-label">{isInformant ? 'Brief Fact Allegation / Charges' : 'Brief Fact Statement / Particular of Misconduct'}</label>
+              <label className="form-label">{isInformant ? 'Brief Fact Allegation / Charges' : 'Particulars of Allegations'}</label>
               <textarea className="form-control" rows={6} value={form.briefStatement}
                 onChange={(e) => setForm({ ...form, briefStatement: e.target.value })}
-                placeholder={isInformant ? 'Enter brief fact allegation / charges' : 'Enter brief fact statement / particulars of misconduct'} />
+                placeholder={isInformant ? 'Enter brief fact allegation / charges' : 'Enter particulars of allegations'} />
               <div className="mt-3">
-                <FileUploadInput label={isInformant ? 'Brief Fact Allegation / Charges (Upload File)' : 'Brief Fact Statement / Particular of Misconduct (Upload File)'} hint={`Uploaded with duly signed.\n${PDF_HINT}`}
+                <FileUploadInput label={isInformant ? 'Brief Fact Allegation / Charges (Upload File)' : 'Particulars of Allegations (Upload File)'} hint={`Uploaded with duly signed.\n${PDF_HINT}`}
                   accept=".pdf" sizeMB={10}
                   current={form.briefAttachment} onUpload={(path) => setForm({ ...form, briefAttachment: path })} />
               </div>

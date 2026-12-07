@@ -895,8 +895,8 @@ async function buildDownloadDoc(id, kind, origin) {
   }
 
   const secIV = section(
-    isInformation ? 'IV. Particulars of Information' : 'IV. Particulars of Complaint',
-    fr([fc('Brief Fact Statement', `${h(c.BriefStatement || '')} ${docAnchor(c.BriefAttachment, 'View Brief Fact Statement')}`)]) +
+    isInformation ? 'IV. Particulars of Information' : 'IV. Particulars of Allegations',
+    fr([fc('Particulars of Allegations', `${h(c.BriefStatement || '')} ${docAnchor(c.BriefAttachment, 'View Particulars of Allegations')}`)]) +
     fr([fc('Particular of Misconduct', `${h(c.ParticularMisconduct || '')} ${docAnchor(c.MisconductAttachment, 'View Particular of Misconduct')}`)])
   );
 
@@ -2676,7 +2676,7 @@ router.put('/:id', async (req, res) => {
     const wasDraft = Number(cur.IsTemp) === 1;
     if (!isDraft) {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
-        return res.status(400).json({ error: 'Please upload Brief Fact Statement or enter a remark' });
+        return res.status(400).json({ error: 'Please upload Particulars of Allegations or enter a remark' });
       }
     }
 
@@ -4071,7 +4071,7 @@ router.post('/', async (req, res) => {
     // or a remark; submitting both is allowed.
     if (!isDraft) {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
-        return res.status(400).json({ error: 'Please upload Brief Fact Statement or enter a remark' });
+        return res.status(400).json({ error: 'Please upload Particulars of Allegations or enter a remark' });
       }
     }
 
