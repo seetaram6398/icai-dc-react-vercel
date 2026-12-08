@@ -1755,7 +1755,7 @@ export default function FileComplaint({ informationMode = false }) {
 
       {/* ===== PARTICULARS OF COMPLAINT ===== */}
       <div className="card mb-3">
-        <div className="card-header bg-info text-white fw-semibold"><i className="bi bi-file-text me-2"></i>Particulars of Allegations</div>
+        <div className="card-header bg-info text-white fw-semibold"><i className="bi bi-file-text me-2"></i>{isInformant ? 'Letter of Allegation' : 'Particulars of Allegations'}</div>
         <div className="card-body">
           <div className="row g-3">
             <div className="col-12">
