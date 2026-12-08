@@ -599,6 +599,7 @@ async function buildComplaintPdf(id, opts) {
   {
     const IC = [490, 3960, 605, 4824].map((w) => (CW * w) / 9879);
     const LABEL_W = IC[1] + IC[2];
+    const plainA = [CW / 2, CW / 2];
     const plainB = [(CW * 4608) / 9792, (CW * 5184) / 9792];
     const INFO_BORDER = rgb(0.2, 0.2, 0.2);
     const EDGE = { borderColor: INFO_BORDER, borderWidth: 0.875 };
@@ -703,11 +704,17 @@ async function buildComplaintPdf(id, opts) {
           cbox(IC[3], evidenceText),
         ],
       },
-      {
+      ...(isInformation ? [] : [{
         cells: [
           cbox(IC[0], '7.', { align: 'c' }),
           cbox(LABEL_W, 'Name(s) of person who have knowledge of the facts of the case'),
           cbox(IC[3], personText),
+        ],
+      },
+      {
+        cells: [
+          t(plainA[0], datePlace, { noBorder: true }),
+          signatureCell(plainA[1]),
         ],
       },
       spacer(26),
@@ -723,7 +730,7 @@ async function buildComplaintPdf(id, opts) {
           t(plainB[0], datePlace, { noBorder: true }),
           signatureCell(plainB[1]),
         ],
-      },
+      }]),
     ];
   }
   renderRows(templateRows);
