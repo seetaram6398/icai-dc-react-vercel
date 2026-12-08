@@ -1326,7 +1326,7 @@ export default function FileComplaint({ informationMode = false }) {
           </div>
           <div className="row g-3">
             <div className="col-md-4">
-              <label className="form-label">{isInformant ? 'Type of Information *' : 'Type of Complaint *'}</label>
+              <label className="form-label">{isInformant ? 'Type of Informant *' : 'Type of Complaint *'}</label>
               <select className="form-select" value={form.compTypeId} onChange={onCompTypeChange} disabled={isEdit}>
                 <option value="">--Select--</option>
                 {compTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
