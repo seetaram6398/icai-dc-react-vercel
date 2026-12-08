@@ -306,6 +306,8 @@ export default function FileComplaint({ informationMode = false }) {
   const [docs, setDocs] = useState([]);
   const [isAudioVideo, setIsAudioVideo] = useState('0');
   const [audioVideo, setAudioVideo] = useState([]);
+  const [wantsDigitalCert, setWantsDigitalCert] = useState('0');
+  const [digitalEvidenceCert, setDigitalEvidenceCert] = useState('');
 
   const [memberRegNo, setMemberRegNo] = useState('');
   const [memAnsCaptcha, setMemAnsCaptcha] = useState(null);
@@ -587,6 +589,9 @@ export default function FileComplaint({ informationMode = false }) {
             ? String(d.IsAudioVideo)
             : (Array.isArray(d.audioVideo) && d.audioVideo.length ? '1' : '0')
         );
+        const savedCert = String(d.digitalEvidenceCert || '').trim();
+        setDigitalEvidenceCert(savedCert);
+        setWantsDigitalCert(savedCert ? '1' : '0');
         setPersons((d.factPersons || []).map((p) => ({
           personName: p.PersonName || '',
           personMobile: p.PersonMobile || '',
@@ -994,7 +999,16 @@ export default function FileComplaint({ informationMode = false }) {
 
   const onAudioVideoChange = (value) => {
     setIsAudioVideo(value);
-    if (value === '0') setAudioVideo([]);
+    if (value === '0') {
+      setAudioVideo([]);
+      setWantsDigitalCert('0');
+      setDigitalEvidenceCert('');
+    }
+  };
+
+  const onDigitalCertAdd = (uploaded) => {
+    const f = (uploaded || [])[0];
+    if (f) setDigitalEvidenceCert(f.path);
   };
 
   const onAnswerableAdd = async () => {
@@ -1070,6 +1084,9 @@ export default function FileComplaint({ informationMode = false }) {
     }
     if (!isInformant && isAudioVideo === '1' && audioVideo.length === 0) {
       return 'Please upload Audio/Video Evidence or select No';
+    }
+    if (!isInformant && isAudioVideo === '1' && wantsDigitalCert === '1' && !digitalEvidenceCert) {
+      return 'Please upload the Digital Evidence Certificate or select No';
     }
     if (!isSubSO && !isInformant && !form.complaintantSignature) return 'Please upload Complainant Signature';
 
@@ -1177,6 +1194,9 @@ export default function FileComplaint({ informationMode = false }) {
         documents: docs,
         isAudioVideo: isInformant ? '0' : (isAudioVideo === '1' ? '1' : '0'),
         audioVideo: isInformant || isAudioVideo !== '1' ? [] : audioVideo,
+        digitalEvidenceCert: isInformant || isAudioVideo !== '1' || wantsDigitalCert !== '1'
+          ? ''
+          : digitalEvidenceCert,
         factPersons: persons,
         schedules: scheduleList,
         answerableMembers,
@@ -2052,9 +2072,57 @@ export default function FileComplaint({ informationMode = false }) {
                     </table>
                   )}
                 </div>
+
+                <div className="col-12 mt-2">
+                  <label className="form-label fw-semibold mb-1">Do you want to attach a Digital Evidence Certificate?</label>
+                  <div className="radio-card-list">
+                    <label className="radio-card">
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name="wantsDigitalCert"
+                        value="1"
+                        checked={wantsDigitalCert === '1'}
+                        onChange={() => setWantsDigitalCert('1')}
+                      />
+                      <span className="radio-card-label">Yes</span>
+                    </label>
+                    <label className="radio-card">
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name="wantsDigitalCert"
+                        value="0"
+                        checked={wantsDigitalCert === '0'}
+                        onChange={() => { setWantsDigitalCert('0'); setDigitalEvidenceCert(''); }}
+                      />
+                      <span className="radio-card-label">No</span>
+                    </label>
+                  </div>
+                </div>
+
+                {wantsDigitalCert === '1' && (
+                  <div className="col-md-5">
+                    <FileUploadInput
+                      label="Attach Digital Evidence Certificate"
+                      hint={`${PDF_HINT} (max 10 MB)`}
+                      accept=".pdf"
+                      sizeMB={10}
+                      type="digicert"
+                      onUploadMany={onDigitalCertAdd}
+                      onUpload={(p) => setDigitalEvidenceCert(p)}
+                      current={digitalEvidenceCert}
+                    />
+                    {digitalEvidenceCert && (
+                      <div className="form-text">
+                        Selected: {String(digitalEvidenceCert).split(/[\\/]/).pop()}{' '}
+                        <button type="button" className="btn btn-link btn-sm text-danger p-0 align-baseline" onClick={() => setDigitalEvidenceCert('')}>Remove</button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-            <div className="form-text mt-2">A Digital Evidence Certificate may be required at the scrutiny stage.</div>
           </div>
         </div>
       )}

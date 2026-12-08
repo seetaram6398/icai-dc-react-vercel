@@ -1558,6 +1558,9 @@ router.get('/:id', async (req, res) => {
       // are shown to the internal staff and to the complainant only, never to
       // the respondent or the third party.
       documents: isComplainantViewer ? documents : [],
+      digitalEvidenceCert: isComplainantViewer
+        ? (documents.find((d) => String(d.DocumentID || '').trim() === 'Digital Evidence Certificate')?.DocURL || '')
+        : '',
       defects: isComplainantViewer ? defects : [],
       factPersons,
       answerable,
@@ -2906,6 +2909,14 @@ router.put('/:id', async (req, res) => {
           { compId: id, docId: doc.documentId || doc.name || null, docUrl: doc.docUrl || doc.path || null }
         );
       }
+    }
+    const digitalEvidenceCert = String(b.digitalEvidenceCert || '').trim();
+    if (digitalEvidenceCert) {
+      await executeNonQuery(
+        `INSERT INTO tbl_ComplaintDocument (CompID, DocumentID, DocURL, EntryDate)
+         VALUES (@compId, @docId, @docUrl, GETDATE())`,
+        { compId: id, docId: 'Digital Evidence Certificate', docUrl: digitalEvidenceCert }
+      );
     }
     if (Array.isArray(b.factPersons)) {
       for (const p of b.factPersons) {
@@ -4406,6 +4417,14 @@ router.post('/', async (req, res) => {
           { compId, docId: doc.documentId || doc.name || null, docUrl: doc.docUrl || doc.path || null }
         );
       }
+    }
+    const digitalEvidenceCert = String(b.digitalEvidenceCert || '').trim();
+    if (digitalEvidenceCert) {
+      await executeNonQuery(
+        `INSERT INTO tbl_ComplaintDocument (CompID, DocumentID, DocURL, EntryDate)
+         VALUES (@compId, @docId, @docUrl, GETDATE())`,
+        { compId, docId: 'Digital Evidence Certificate', docUrl: digitalEvidenceCert }
+      );
     }
 
     // Fact Persons
