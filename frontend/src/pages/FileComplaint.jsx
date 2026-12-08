@@ -1766,7 +1766,8 @@ export default function FileComplaint({ informationMode = false }) {
               <textarea className="form-control" rows={6} value={form.briefStatement}
                 onChange={(e) => setForm({ ...form, briefStatement: e.target.value })}
                 placeholder={isInformant ? 'Enter brief fact allegation / charges' : 'Enter particulars of allegations'} />
-              <div className="mt-3">
+              <div className="fw-bold my-2 text-center">OR</div>
+              <div>
                 <FileUploadInput label={isInformant ? 'Brief Fact Allegation / Charges (Upload File)' : 'Particulars of Allegations (Upload File)'} hint={`Uploaded with duly signed.\n${PDF_HINT}`}
                   accept=".pdf" sizeMB={10}
                   current={form.briefAttachment} onUpload={(path) => setForm({ ...form, briefAttachment: path })} />
