@@ -363,7 +363,12 @@ export default function FileComplaint({ informationMode = false }) {
         setPaymentModes(pm.data);
         setSchedules(sc.data);
 
-        const ct = await api.get(`/masters/2?option1=${isGovEmp ? 1 : 0}`);
+        // Offline (Sub SO) and information forms use the government complaint
+        // types (Central/State Government, Regulatory/Statutory Authority).
+        // Online complainants are filtered by their own government/non-government
+        // status.
+        const compTypeOption = (isSubSO || isInformant) ? 1 : (isGovEmp ? 1 : 0);
+        const ct = await api.get(`/masters/2?option1=${compTypeOption}`);
         const ctData = ct.data || [];
         setCompTypes(ctData);
         setForm((prev) => {
@@ -375,7 +380,7 @@ export default function FileComplaint({ informationMode = false }) {
       } catch (_) {}
     };
     load();
-  }, [isGovEmp, user]);
+  }, [isGovEmp, isSubSO, isInformant, user]);
 
   useEffect(() => {
     if (user && !isDD && !isSubSO && !isInformant) {
@@ -1427,13 +1432,7 @@ export default function FileComplaint({ informationMode = false }) {
                         <div className="form-text mt-0">{(isSubSO || isInformant) ? 'Enter ICAI membership number and CAPTCHA to fetch complainant details.' : 'Membership number is required for ICAI member complainants.'}</div>
                       </div>
                     </div>
-                  ) : (
-                    <div className="row g-2 align-items-end">
-                      <div className="col-12">
-                        <div className="form-text mt-0">Membership Number is not required for a Non-Member complainant.</div>
-                      </div>
-                    </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
             )}
