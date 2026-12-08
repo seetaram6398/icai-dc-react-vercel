@@ -1759,7 +1759,7 @@ export default function FileComplaint({ informationMode = false }) {
             <div className="col-12">
               {!isInformant && (
                 <div className="small text-muted mb-2">
-                  <span className="text-danger">*</span> Enter a remark or upload a file (at least one is mandatory; both are allowed).
+                  <span className="text-danger">*</span> Enter a remark <strong>OR</strong> upload a file (at least one is mandatory; both are allowed).
                 </div>
               )}
               <label className="form-label">{isInformant ? 'Brief Fact Allegation / Charges' : 'Particulars of Allegations'}</label>
