@@ -1293,7 +1293,7 @@ export default function FileComplaint({ informationMode = false }) {
 
       {/* ===== PARTICULARS OF COMPLAINANT / INFORMATION ===== */}
       <div className="card mb-3">
-        <div className="card-header bg-primary text-white fw-semibold"><i className="bi bi-person me-2"></i>{isInformant ? 'Particulars of the Information' : 'Particulars of the Complaint/Information'}</div>
+        <div className="card-header bg-primary text-white fw-semibold"><i className="bi bi-person me-2"></i>{isInformant ? 'Particulars of the Information' : 'Particulars of the Complaint'}</div>
         <div className="card-body">
           <div className="mb-3">
             <span className="badge bg-dark text-uppercase me-2">{isInformant ? 'Information' : `Form ${formType}`}</span>
