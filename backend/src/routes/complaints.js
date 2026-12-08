@@ -3043,7 +3043,11 @@ router.put('/:id', async (req, res) => {
       const fixedSO = await resolveFixedSO();
       const isOfflineDraft = userType === 14;
       if (isInformantRecord) {
-        await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0 WHERE CompID=@id', { id });
+        const infoYear = cur.Year || new Date().getFullYear();
+        const infoCompNo = cur.ComplaintNo != null && String(cur.ComplaintNo).trim() !== ''
+          ? `PPR/${String(cur.ComplaintNo).padStart(2, '0')}/${infoYear}`
+          : cur.CompNo;
+        await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0, CompNo=@compNo WHERE CompID=@id', { id, compNo: infoCompNo });
         await executeNonQuery(
           `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
            VALUES (@id, @infoStatus, @userId, GETDATE(), 'Information submitted by Info Sub SO')`,
@@ -3068,7 +3072,7 @@ router.put('/:id', async (req, res) => {
         }
         await writeAudit(req, {
           compId: id,
-          compNo: cur.CompNo,
+          compNo: infoCompNo,
           action: 'INFORMATION_CREATED',
           entity: 'COMPLAINT',
           entityId: id,
@@ -3083,13 +3087,17 @@ router.put('/:id', async (req, res) => {
         return res.json({
           message: 'Information submitted successfully',
           CompID: id,
-          CompNo: cur.CompNo,
+          CompNo: infoCompNo,
           StatusID: fixedInfoSO ? INFORMATION_UNDER_SCRUTINY_STATUS : INFORMATION_SUBMITTED_STATUS,
           IsTemp: 0,
         });
       }
       if (isOfflineDraft) {
-        await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0 WHERE CompID=@id', { id });
+        const offYear = cur.Year || new Date().getFullYear();
+        const offCompNo = cur.ComplaintNo != null && String(cur.ComplaintNo).trim() !== ''
+          ? `PR/${String(cur.ComplaintNo).padStart(3, '0')}/${offYear}`
+          : cur.CompNo;
+        await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0, CompNo=@compNo WHERE CompID=@id', { id, compNo: offCompNo });
         await executeNonQuery(
           `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
            VALUES (@id, 134, @userId, GETDATE(), 'Offline complaint submitted by Sub SO')`,
@@ -3107,7 +3115,7 @@ router.put('/:id', async (req, res) => {
         }
         await writeAudit(req, {
           compId: id,
-          compNo: cur.CompNo,
+          compNo: offCompNo,
           action: 'OFFLINE_COMPLAINT_CREATED',
           entity: 'COMPLAINT',
           entityId: id,
@@ -3118,7 +3126,7 @@ router.put('/:id', async (req, res) => {
         return res.json({
           message: 'Offline complaint submitted successfully',
           CompID: id,
-          CompNo: cur.CompNo,
+          CompNo: offCompNo,
           StatusID: fixedSO ? 2 : 134,
           IsTemp: 0,
           ComplainantUserID: ownerUserId,
@@ -4139,7 +4147,7 @@ router.post('/', async (req, res) => {
     const isGov = compType.length > 0 && Number(compType[0].IsGov) === 1;
     const { compNo: finalCompNo, complaintNo } = await generateComplaintNo(isGov, year, isInformant);
     const tempCompNo = `TEMP/${String(complaintNo).padStart(3, '0')}/${year}`;
-    const compNo = isOnlineHardCopy ? tempCompNo : finalCompNo;
+    const compNo = (isOnlineHardCopy || isDraft) ? tempCompNo : finalCompNo;
     const initialStatus = isInformant
       ? (isDraft ? 1 : INFORMATION_SUBMITTED_STATUS)
       : (isOnlineHardCopy ? HARD_COPY_PENDING_STATUS : 1);

@@ -286,7 +286,8 @@ export default function Layout() {
                   'info-circle',
                   <>
                     {ut === 15 && link('/informant-register/new', 'Register Information', 'plus-square')}
-                    {subLink('/informant-register', ut === 15 ? 'My Information' : 'All Information')}
+                    {myComplaintsSubLink('/informant-register', ut === 15 ? 'My Information' : 'All Information')}
+                    {ut === 15 && myComplaintsSubLink('/informant-register?drafts=1', 'Drafts')}
                   </>
                 )}
 
