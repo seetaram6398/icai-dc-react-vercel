@@ -1764,13 +1764,13 @@ export default function FileComplaint({ informationMode = false }) {
                   <span className="text-danger">*</span> Enter a remark <strong>OR</strong> upload a file (at least one is mandatory; both are allowed).
                 </div>
               )}
-              <label className="form-label">{isInformant ? 'Brief Fact Allegation / Charges' : 'Particulars of Allegations'}</label>
+              <label className="form-label">{isInformant ? 'Letter of Allegation' : 'Particulars of Allegations'}</label>
               <textarea className="form-control" rows={6} value={form.briefStatement}
                 onChange={(e) => setForm({ ...form, briefStatement: e.target.value })}
-                placeholder={isInformant ? 'Enter brief fact allegation / charges' : 'Enter particulars of allegations'} />
+                placeholder={isInformant ? 'Enter letter of allegation' : 'Enter particulars of allegations'} />
               <div className="fw-bold my-2 text-center">OR</div>
               <div>
-                <FileUploadInput label={isInformant ? 'Brief Fact Allegation / Charges (Upload File)' : 'Particulars of Allegations (Upload File)'} hint={`Uploaded with duly signed.\n${PDF_HINT}`}
+                <FileUploadInput label={isInformant ? 'Letter of Allegation (Upload File)' : 'Particulars of Allegations (Upload File)'} hint={`Uploaded with duly signed.\n${PDF_HINT}`}
                   accept=".pdf" sizeMB={10}
                   current={form.briefAttachment} onUpload={(path) => setForm({ ...form, briefAttachment: path })} />
               </div>
