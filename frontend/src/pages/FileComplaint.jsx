@@ -1241,7 +1241,7 @@ export default function FileComplaint({ informationMode = false }) {
                 : `The existing complainant login (${data.ComplainantEmail}) can now view this case.`)
             );
           } else if (data.HardCopyPending) {
-            popup.success(`Complaint ${data.CompNo} submitted. Please send the signed hard copy to the Disciplinary Directorate.`);
+            popup.success(`Complaint ${data.CompNo} submitted. Submission of Hardcopy of Form-I: Any complaint filed online shall be valid only upon submission of the duly signed physical complaint, together with supporting documents in triplicate. Failing such submission, the complaint shall not be processed further.`);
           } else {
             popup.success(isDraftComplaint
               ? `Complaint ${data.CompNo || editId} submitted successfully`
@@ -1263,7 +1263,7 @@ export default function FileComplaint({ informationMode = false }) {
           );
           navigate(`/complaints/${data.CompID}`);
         } else if (data.HardCopyPending) {
-          popup.success(`Complaint ${data.CompNo} filed successfully. Please send the signed hard copy to the Disciplinary Directorate.`);
+          popup.success(`Complaint ${data.CompNo} filed successfully. Submission of Hardcopy of Form-I: Any complaint filed online shall be valid only upon submission of the duly signed physical complaint, together with supporting documents in triplicate. Failing such submission, the complaint shall not be processed further.`);
           navigate(`/complaints/${data.CompID}`);
         } else {
           popup.success(`Complaint ${data.CompNo} filed successfully`);
