@@ -51,6 +51,10 @@ export default function Dashboard() {
   const [partyTotals, setPartyTotals] = useState({ total: 0, actionPending: 0 });
   const ut = Number(user?.UserType);
   const isPartyDashboard = ut === 2 || ut === 3;
+  // Information logins (Info SO / informant) see "Information" wording everywhere
+  // instead of "Complaint".
+  const isInfoUser = ut === 15 || ut === 16;
+  const caseLabel = isInfoUser ? 'Information' : 'Complaint';
 
   const fetchDashboard = (f) => {
     setLoading(true);
@@ -137,9 +141,9 @@ export default function Dashboard() {
             <i className="bi bi-speedometer2" />
           </div>
           <div className="report-header-text">
-            <h2 className="page-title">Complaint Dashboard</h2>
+            <h2 className="page-title">{caseLabel} Dashboard</h2>
             <p className="page-subtitle">
-              Welcome back, {user?.NameOfTheUser || 'User'}. Here is the current status of registered complaints.
+              Welcome back, {user?.NameOfTheUser || 'User'}. Here is the current status of registered {isInfoUser ? 'information' : 'complaints'}.
             </p>
           </div>
         </div>
@@ -172,7 +176,7 @@ export default function Dashboard() {
             style={{ borderLeft: '3px solid #1a4a8a' }}
             role="button"
             tabIndex={0}
-            title="View all complaints"
+            title={`View all ${isInfoUser ? 'information' : 'complaints'}`}
             onClick={() => navigate('/complaints')}
             onKeyDown={cardKey('/complaints')}
           >
@@ -181,7 +185,7 @@ export default function Dashboard() {
             </div>
             <div>
               <div className="stat-box-value">{partyTotals.total.toLocaleString('en-IN')}</div>
-              <div className="stat-box-label">Total Complaints</div>
+              <div className="stat-box-label">Total {caseLabel}</div>
             </div>
           </div>
           <div
@@ -212,7 +216,7 @@ export default function Dashboard() {
             </div>
             <div>
               <div className="stat-box-value">{total.toLocaleString('en-IN')}</div>
-              <div className="stat-box-label">Total Complaints</div>
+              <div className="stat-box-label">Total {caseLabel}</div>
             </div>
           </div>
           <div className="stat-box" style={{ borderLeft: '3px solid #16a34a' }}>
@@ -269,11 +273,11 @@ export default function Dashboard() {
           <div className="card-body">
             <div className="filter-grid">
               <div className="filter-field">
-                <label className="form-label">Date of Receipt of Complaint</label>
+                <label className="form-label">Date of Receipt of {caseLabel}</label>
                 <input type="date" className="form-control" value={filters.dateFrom} onChange={set('dateFrom')} />
               </div>
               <div className="filter-field">
-                <label className="form-label">Complaint Date To</label>
+                <label className="form-label">{caseLabel} Date To</label>
                 <input type="date" className="form-control" value={filters.dateTo} onChange={set('dateTo')} />
               </div>
               <div className="filter-field">
@@ -286,7 +290,7 @@ export default function Dashboard() {
                 </select>
               </div>
               <div className="filter-field">
-                <label className="form-label">Type of Complaint</label>
+                <label className="form-label">Type of {caseLabel}</label>
                 <select className="form-select" value={filters.compTypeId} onChange={set('compTypeId')}>
                   <option value="">All Types</option>
                   {compTypes.map((t) => (
@@ -295,7 +299,7 @@ export default function Dashboard() {
                 </select>
               </div>
               <div className="filter-field">
-                <label className="form-label">Complaint against</label>
+                <label className="form-label">{caseLabel} against</label>
                 <select className="form-select" value={filters.isFirm} onChange={set('isFirm')}>
                   <option value="">All</option>
                   <option value="0">Individual</option>
@@ -303,7 +307,7 @@ export default function Dashboard() {
                 </select>
               </div>
               <div className="filter-field">
-                <label className="form-label">Complaint Status</label>
+                <label className="form-label">{caseLabel} Status</label>
                 <select className="form-select" value={filters.statusId} onChange={set('statusId')}>
                   <option value="">All Statuses</option>
                   {statuses.map((s) => (
@@ -321,7 +325,7 @@ export default function Dashboard() {
                     onChange={(e) => setFilters((prev) => ({ ...prev, stayOnly: e.target.checked }))}
                   />
                   <label className="form-check-label" htmlFor="stayFilter">
-                    <i className="bi bi-pause-circle me-1" style={{ color: '#d97706' }} />Show Stay Complaints
+                    <i className="bi bi-pause-circle me-1" style={{ color: '#d97706' }} />Show Stay {isInfoUser ? 'Information' : 'Complaints'}
                   </label>
                 </div>
                 <div className="form-check">
@@ -363,7 +367,7 @@ export default function Dashboard() {
             <div className="spinner-border text-primary" role="status">
               <span className="visually-hidden">Loading...</span>
             </div>
-            <div className="text-muted mt-2" style={{ fontSize: '0.85rem' }}>Loading complaint data...</div>
+            <div className="text-muted mt-2" style={{ fontSize: '0.85rem' }}>Loading {isInfoUser ? 'information' : 'complaint'} data...</div>
           </div>
         </div>
       ) : (
@@ -371,7 +375,7 @@ export default function Dashboard() {
           <div className="card-header">
             <div className="card-title">
               <i className="bi bi-bar-chart-line" />
-              Complaint Status Summary
+              {caseLabel} Status Summary
             </div>
             <span className="badge-soft badge-soft-neutral">{displayRows.length} statuses</span>
           </div>
