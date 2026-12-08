@@ -2677,7 +2677,8 @@ router.put('/:id', async (req, res) => {
     const isGov = compTypeRow.length > 0 && Number(compTypeRow[0].IsGov) === 1;
     const isDraft = b.isDraft === true || b.isDraft === 1 || b.isDraft === '1';
     const wasDraft = Number(cur.IsTemp) === 1;
-    if (!isDraft) {
+    const isInformantRecord = userType === 15 || Number(cur.IsInformant) === 1;
+    if (!isDraft && !isInformantRecord) {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
         return res.status(400).json({ error: 'Please upload Particulars of Allegations or enter a remark' });
       }
@@ -4079,8 +4080,9 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'This record cannot be saved as a draft; please submit it.' });
     }
     // Brief facts and particulars of misconduct each need either the signed PDF
-    // or a remark; submitting both is allowed.
-    if (!isDraft) {
+    // or a remark; submitting both is allowed. Informant records keep every
+    // field optional.
+    if (!isDraft && !isInformant) {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
         return res.status(400).json({ error: 'Please upload Particulars of Allegations or enter a remark' });
       }

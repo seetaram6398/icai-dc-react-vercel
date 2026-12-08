@@ -1050,6 +1050,8 @@ export default function FileComplaint({ informationMode = false }) {
   };
 
   const validate = () => {
+    // Informant (information) records keep every field optional.
+    if (isInformant) return null;
     if (!form.compTypeId) return 'Please select Type of Complaint';
     const ctLabel = compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
     if (!isInformant && complainantIsIcaiMember === 'yes' && isSubSO && !String(form.compMembershipNo || '').trim()) return 'Please enter Complainant Membership No';
@@ -1290,7 +1292,7 @@ export default function FileComplaint({ informationMode = false }) {
   const vp = verificationParts(form.verificationDate);
 
   return (
-    <div>
+    <div className={isInformant ? 'info-form' : undefined}>
       <div className="d-flex align-items-center mb-3">
         <button className="btn btn-outline-secondary me-3 btn-sm" onClick={goBack}><i className="bi bi-arrow-left"></i></button>
         <div>
@@ -1326,7 +1328,7 @@ export default function FileComplaint({ informationMode = false }) {
           </div>
           <div className="row g-3">
             <div className="col-md-4">
-              <label className="form-label">{isInformant ? 'Type of Informant *' : 'Type of Complaint *'}</label>
+              <label className="form-label">{isInformant ? 'Type of Informant' : 'Type of Complaint *'}</label>
               <select className="form-select" value={form.compTypeId} onChange={onCompTypeChange} disabled={isEdit}>
                 <option value="">--Select--</option>
                 {compTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

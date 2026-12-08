@@ -238,3 +238,5 @@ body {
   .summary-list .summary-row { flex-direction: column; gap: 0.15rem; }
   .summary-list .summary-value { text-align: left; }
 }
+
+.info-form .req-asterisk { display: none; }
