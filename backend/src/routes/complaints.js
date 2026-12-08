@@ -44,7 +44,8 @@ router.use((req, res, next) => {
   }
   if (ut === 15) {
     const isSubmit = req.method === 'POST' && req.path === '/';
-    if (req.method === 'GET' || req.method === 'HEAD' || isSubmit) return next();
+    const isDraftEdit = req.method === 'PUT' && /^\/\d+$/.test(req.path);
+    if (req.method === 'GET' || req.method === 'HEAD' || isSubmit || isDraftEdit) return next();
     return res.status(403).json({ error: 'Info Sub SO can only submit and view information records' });
   }
   if (ut === 16) {
