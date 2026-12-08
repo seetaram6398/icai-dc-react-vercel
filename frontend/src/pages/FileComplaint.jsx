@@ -2075,6 +2075,9 @@ export default function FileComplaint({ informationMode = false }) {
 
                 <div className="col-12 mt-2">
                   <label className="form-label fw-semibold mb-1">Do you want to attach a Digital Evidence Certificate?</label>
+                  <div className="form-text text-danger mb-2" style={{ fontSize: '0.9rem' }}>
+                    No electronic record, including any audio or video recording, shall be taken on record or relied upon in evidence unless accompanied by a certificate conforming to the requirements of Section 63 of the Bharatiya Sakshya Adhiniyam, 2023.
+                  </div>
                   <div className="radio-card-list">
                     <label className="radio-card">
                       <input
