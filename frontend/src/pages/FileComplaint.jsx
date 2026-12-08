@@ -1351,7 +1351,7 @@ export default function FileComplaint({ informationMode = false }) {
                 <div className="border rounded bg-light p-3">
                   <div className="row g-2 mb-3">
                     <div className="col-12">
-                      <label className="form-label fw-semibold mb-1">Is the complainant an ICAI member?<span className="req-asterisk"> *</span></label>
+                      <label className="form-label fw-semibold mb-1">Is the {isInformant ? 'informant' : 'complainant'} an ICAI member?<span className="req-asterisk"> *</span></label>
                       <div className="radio-card-list">
                         <label className="radio-card">
                           <input
