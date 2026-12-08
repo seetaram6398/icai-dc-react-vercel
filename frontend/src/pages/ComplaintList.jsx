@@ -52,6 +52,8 @@ function ComplaintList({ informationMode = false }) {
   const statusIds = searchParams.get('statusIds') || '';
   const actionPending = searchParams.get('actionPending') === '1';
   const complaintMode = searchParams.get('complaintMode') || '';
+  const draftsOnly = searchParams.get('drafts') === '1';
+  const canUseDrafts = showInformation && ut === 15;
   const showModeFilter = !isParty && !showInformation && !isSubSO;
   const showModeColumn = !isParty && !showInformation;
   const [draft, setDraft] = useState(statusIds);
@@ -78,13 +80,17 @@ function ComplaintList({ informationMode = false }) {
     if (q.search) params.set('search', q.search);
     if (q.dateFrom) params.set('dateFrom', q.dateFrom);
     if (q.dateTo) params.set('dateTo', q.dateTo);
+    if (canUseDrafts) {
+      params.set('includeDrafts', '1');
+      if (draftsOnly) params.set('draftsOnly', '1');
+    }
     setLoading(true);
     api
       .get(`/complaints?${params.toString()}`)
       .then((res) => setRows(res.data))
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [statusIds, actionPending, complaintMode, q.search, q.dateFrom, q.dateTo, ut, user?.UserID]);
+  }, [statusIds, actionPending, complaintMode, q.search, q.dateFrom, q.dateTo, ut, user?.UserID, draftsOnly, canUseDrafts]);
 
   useEffect(() => {
     if (!isParty) return;
@@ -115,6 +121,7 @@ function ComplaintList({ informationMode = false }) {
     if (ids) params.set('statusIds', ids);
     if (actionPending) params.set('actionPending', '1');
     if (complaintMode) params.set('complaintMode', complaintMode);
+    if (draftsOnly) params.set('drafts', '1');
     setSearchParams(params);
   };
 
@@ -123,6 +130,7 @@ function ComplaintList({ informationMode = false }) {
     if (statusIds) params.set('statusIds', statusIds);
     if (actionPending) params.set('actionPending', '1');
     if (mode) params.set('complaintMode', mode);
+    if (draftsOnly) params.set('drafts', '1');
     setSearchParams(params);
   };
 
@@ -133,6 +141,12 @@ function ComplaintList({ informationMode = false }) {
   };
 
   const viewComplaint = (c) => {
+    if (Number(c.IsTemp) === 1) {
+      navigate(showInformation
+        ? `/informant-register/new?edit=${c.CompID}&draft=1`
+        : `/file-complaint?edit=${c.CompID}&draft=1`);
+      return;
+    }
     if (String(c.IsStay) === '1') {
       popup.warning('Complaint is on Stay...');
       return;
@@ -265,6 +279,16 @@ function ComplaintList({ informationMode = false }) {
           {ut === 10 && (
             <button type="button" className="btn btn-outline-primary" onClick={exportCsv}>
               <i className="bi bi-file-earmark-excel me-1" />Export CSV
+            </button>
+          )}
+          {canUseDrafts && (
+            <button
+              type="button"
+              className={`btn ${draftsOnly ? 'btn-outline-secondary' : 'btn-outline-primary'}`}
+              onClick={() => navigate(draftsOnly ? '/informant-register' : '/informant-register?drafts=1')}
+            >
+              <i className={`bi ${draftsOnly ? 'bi-list-ul' : 'bi-file-earmark-text'} me-1`} />
+              {draftsOnly ? 'All Information' : 'My Drafts'}
             </button>
           )}
           {canFileComplaint && (
@@ -466,9 +490,11 @@ function ComplaintList({ informationMode = false }) {
             <i className="bi bi-file-earmark-text" />
             {actionPending
               ? `No Action Taken${activeStatusName ? ` - ${statusText(activeStatusName.label)}` : ''}`
-              : activeStatusName
-                ? statusText(activeStatusName.label)
-                : (showInformation ? 'All Information' : 'All Complaints')}
+              : draftsOnly
+                ? 'My Drafts'
+                : activeStatusName
+                  ? statusText(activeStatusName.label)
+                  : (showInformation ? 'All Information' : 'All Complaints')}
           </div>
           {!isSubSO && <span className="badge-soft badge-soft-primary">{displayRows.length} shown</span>}
         </div>
@@ -483,7 +509,7 @@ function ComplaintList({ informationMode = false }) {
           ) : displayRows.length === 0 ? (
             <div className="empty-state">
               <i className="bi bi-inbox" />
-              <h6 className="fw-semibold mt-2 mb-1">No complaints found</h6>
+              <h6 className="fw-semibold mt-2 mb-1">No {draftsOnly ? 'drafts' : 'complaints'} found</h6>
               <p className="mb-0">Try a different status or clear the filters.</p>
             </div>
           ) : (
@@ -590,10 +616,14 @@ function ComplaintList({ informationMode = false }) {
                         </td>
                       )}
                       <td>
-                        <span className={`badge-soft ${statusTone(c.StatusName)}`}>
-                          {c.StatusName}
-                          {String(c.IsStay) === '1' && <i className="bi bi-pause-circle ms-1" title="Stay" />}
-                        </span>
+                        {Number(c.IsTemp) === 1 ? (
+                          <span className="badge-soft badge-soft-warning">Draft - Not Submitted</span>
+                        ) : (
+                          <span className={`badge-soft ${statusTone(c.StatusName)}`}>
+                            {c.StatusName}
+                            {String(c.IsStay) === '1' && <i className="bi bi-pause-circle ms-1" title="Stay" />}
+                          </span>
+                        )}
                       </td>
                       <td>
                         {c.ClubbedWithCompNo ? (
@@ -617,8 +647,10 @@ function ComplaintList({ informationMode = false }) {
                         ) : null}
                       </td>
                       <td className="text-end" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => viewComplaint(c)}>
-                          <i className="bi bi-eye" /> View
+                        <button type="button" className={`btn btn-sm ${Number(c.IsTemp) === 1 ? 'btn-warning' : 'btn-outline-primary'}`} onClick={() => viewComplaint(c)}>
+                          {Number(c.IsTemp) === 1
+                            ? <><i className="bi bi-pencil-square" /> Resume</>
+                            : <><i className="bi bi-eye" /> View</>}
                         </button>
                       </td>
                     </tr>

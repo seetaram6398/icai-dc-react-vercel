@@ -468,7 +468,7 @@ function buildListQuery(filters, user) {
   const userType = Number(user.UserType);
   const wantsDrafts = includeDrafts === '1' || includeDrafts === 'true' || includeDrafts === 1
     || draftsOnly === '1' || draftsOnly === 'true' || draftsOnly === 1;
-  const includeOwnDrafts = [1, 2, 3, 4, 14].includes(userType) && wantsDrafts;
+  const includeOwnDrafts = [1, 2, 3, 4, 14, 15, 16].includes(userType) && wantsDrafts;
   if (includeOwnDrafts) {
     conds.push('(t.IsTemp IS NULL OR t.IsTemp = 0 OR t.UserID=@draftOwnerId)');
     params.draftOwnerId = Number(user.UserID);
@@ -3041,6 +3041,52 @@ router.put('/:id', async (req, res) => {
     if (wasDraft && !isDraft) {
       const fixedSO = await resolveFixedSO();
       const isOfflineDraft = userType === 14;
+      if (isInformantRecord) {
+        await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0 WHERE CompID=@id', { id });
+        await executeNonQuery(
+          `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
+           VALUES (@id, @infoStatus, @userId, GETDATE(), 'Information submitted by Info Sub SO')`,
+          { id, userId, infoStatus: INFORMATION_SUBMITTED_STATUS }
+        );
+        const fixedInfoSO = await resolveFixedInfoSO();
+        if (fixedInfoSO) {
+          await executeNonQuery(
+            `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
+             VALUES (@id, @infoStatus, @userId, @userToId, GETDATE(), 'Forwarded to the Info SO for scrutiny')`,
+            { id, userId, infoStatus: INFORMATION_UNDER_SCRUTINY_STATUS, userToId: fixedInfoSO }
+          );
+          await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=@infoStatus WHERE CompID=@id', {
+            id,
+            infoStatus: INFORMATION_UNDER_SCRUTINY_STATUS,
+          });
+        } else {
+          await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=@infoStatus WHERE CompID=@id', {
+            id,
+            infoStatus: INFORMATION_SUBMITTED_STATUS,
+          });
+        }
+        await writeAudit(req, {
+          compId: id,
+          compNo: cur.CompNo,
+          action: 'INFORMATION_CREATED',
+          entity: 'COMPLAINT',
+          entityId: id,
+          oldValues: { StatusID: Number(cur.StatusID), IsTemp: 1 },
+          newValues: {
+            StatusID: fixedInfoSO ? INFORMATION_UNDER_SCRUTINY_STATUS : INFORMATION_SUBMITTED_STATUS,
+            IsTemp: 0,
+            AssignedTo: fixedInfoSO,
+          },
+          details: 'Information draft submitted by Info Sub SO.',
+        });
+        return res.json({
+          message: 'Information submitted successfully',
+          CompID: id,
+          CompNo: cur.CompNo,
+          StatusID: fixedInfoSO ? INFORMATION_UNDER_SCRUTINY_STATUS : INFORMATION_SUBMITTED_STATUS,
+          IsTemp: 0,
+        });
+      }
       if (isOfflineDraft) {
         await executeNonQuery('UPDATE tbl_NewComplaint SET IsTemp=0 WHERE CompID=@id', { id });
         await executeNonQuery(
@@ -4076,9 +4122,6 @@ router.post('/', async (req, res) => {
     // only when the complainant later submits the complaint.
     const isDraft = b.isDraft === true || b.isDraft === 1 || b.isDraft === '1';
     const isOnlineHardCopy = !isDraft && !isSubSO && !isInformant;
-    if (isInformant && isDraft) {
-      return res.status(400).json({ error: 'This record cannot be saved as a draft; please submit it.' });
-    }
     // Brief facts and particulars of misconduct each need either the signed PDF
     // or a remark; submitting both is allowed. Informant records keep every
     // field optional.
@@ -4329,17 +4372,17 @@ router.post('/', async (req, res) => {
     const OFFLINE_SUBMITTED_STATUS = 134;
 
     let assignedSO = null;
-    if (isInformant) {
+    if (isDraft) {
+      await executeNonQuery(
+        `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
+         VALUES (@id, 1, @userId, GETDATE(), 'Saved as draft')`,
+        { id: compId, userId }
+      );
+    } else if (isInformant) {
       await executeNonQuery(
         `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
          VALUES (@id, @infoStatus, @userId, GETDATE(), 'Information submitted by Info Sub SO')`,
         { id: compId, infoStatus: INFORMATION_SUBMITTED_STATUS, userId }
-      );
-    } else if (isSubSO && isDraft) {
-      await executeNonQuery(
-        `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, StatusDate, Remarks)
-         VALUES (@id, 1, @userId, GETDATE(), 'Offline complaint saved as draft')`,
-        { id: compId, userId }
       );
     } else if (isSubSO) {
       await executeNonQuery(
@@ -4367,7 +4410,7 @@ router.post('/', async (req, res) => {
     // Status 1 (Complaint Received) for a manual assignment by the DD.
     // Drafts are never assigned - they wait until the complainant submits.
     // A Sub SO's offline complaint is submitted and forwarded in one step.
-    if (isInformant) {
+    if (!isDraft && isInformant) {
       const fixedInfoSO = await resolveFixedInfoSO();
       if (fixedInfoSO) {
         assignedSO = fixedInfoSO;
@@ -4556,7 +4599,7 @@ router.post('/', async (req, res) => {
         VerificationPlace: b.verificationPlace || null,
       },
       details: isDraft
-        ? 'Complaint draft created.'
+        ? (isInformant ? 'Information draft created.' : 'Complaint draft created.')
         : (isInformant
           ? (assignedSO
             ? 'Information submitted by Info Sub SO and forwarded to the Info SO for scrutiny.'

@@ -1215,7 +1215,7 @@ export default function FileComplaint({ informationMode = false }) {
       }
       // Preview is stored as a draft only. Online complaints wait for the hard
       // copy, and offline complaints create the complainant login on submit.
-      const saveAsDraft = preview && !isInformant;
+      const saveAsDraft = preview;
       const savePayload = { ...payload, isDraft: saveAsDraft };
       let data;
       if (isEdit) {
@@ -1224,14 +1224,23 @@ export default function FileComplaint({ informationMode = false }) {
         data = (await api.post('/complaints', savePayload)).data;
       }
       if (saveAsDraft) {
+        const draftLabel = isInformant ? 'Information' : 'Complaint';
         if (isEdit) {
-          popup.success('Draft updated. You can continue editing and submit when ready.');
+          popup.success(`Draft updated. You can continue editing and submit when ready.`);
         } else {
-          popup.success(`Complaint saved as draft (${data.CompNo}). You can update the details and submit when ready.`);
-          navigate(`/file-complaint?edit=${data.CompID}&draft=1`, { replace: true });
+          const draftUrl = isInformant
+            ? `/informant-register/new?edit=${data.CompID}&draft=1`
+            : `/file-complaint?edit=${data.CompID}&draft=1`;
+          popup.success(`${draftLabel} saved as draft (${data.CompNo}). You can update the details and submit when ready.`);
+          navigate(draftUrl, { replace: true });
         }
       } else {
         if (isEdit) {
+          if (isInformant && isDraftComplaint) {
+            popup.success(`Information ${data.CompNo || editId} submitted and forwarded to the Info SO.`);
+            navigate(`/informant-register/${data.CompID || editId}`);
+            return;
+          }
           if (isSubSO && isDraftComplaint) {
             popup.success(
               `Offline complaint ${data.CompNo || editId} submitted. ` +
@@ -2202,15 +2211,15 @@ export default function FileComplaint({ informationMode = false }) {
             ? <><span className="spinner-border spinner-border-sm me-2"></span>Submitting...</>
             : <><i className="bi bi-send me-2"></i>{isInformant ? 'Submit Information' : (isEdit && !isDraftComplaint ? 'Submit Edited Complaint' : isSubSO ? 'Submit Offline Complaint' : 'Submit Complaint')}</>}
         </button>
-        {!isInformant && (!isEdit || isDraftComplaint) && (
+        {(!isEdit || isDraftComplaint) && (
           <button className="btn btn-outline-secondary btn-lg" disabled={busy} onClick={() => handleSubmit(true)} type="button">
             <i className="bi bi-save me-2"></i>Save as Draft
           </button>
         )}
       </div>
-      {!isInformant && (!isEdit || isDraftComplaint) && (
+      {(!isEdit || isDraftComplaint) && (
         <div className="text-muted small mb-5">
-          Saved drafts appear in My Complaints &gt; Drafts, where you can resume and submit them.
+          Saved drafts appear in {isInformant ? 'Information Register > Drafts' : 'My Complaints > Drafts'}, where you can resume and submit them.
         </div>
       )}
     </div>
