@@ -2133,7 +2133,8 @@ export default function FileComplaint({ informationMode = false }) {
         </div>
       )}
 
-      {/* ===== VERIFICATION ===== */}
+      {/* ===== VERIFICATION (not shown on the information form) ===== */}
+      {!isInformant && (
       <div className="card mb-3">
         <div className="card-header bg-primary text-white fw-semibold"><i className="bi bi-patch-check me-2"></i>Verification</div>
         <div className="card-body">
@@ -2192,6 +2193,7 @@ export default function FileComplaint({ informationMode = false }) {
           </div>
         </div>
       </div>
+      )}
 
       {/* ===== SUBMIT ===== */}
       <div className="d-flex gap-3 mb-2">
