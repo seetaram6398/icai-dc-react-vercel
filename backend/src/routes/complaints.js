@@ -4140,7 +4140,7 @@ router.post('/', async (req, res) => {
     const tempCompNo = `TEMP/${String(complaintNo).padStart(3, '0')}/${year}`;
     const compNo = isOnlineHardCopy ? tempCompNo : finalCompNo;
     const initialStatus = isInformant
-      ? INFORMATION_SUBMITTED_STATUS
+      ? (isDraft ? 1 : INFORMATION_SUBMITTED_STATUS)
       : (isOnlineHardCopy ? HARD_COPY_PENDING_STATUS : 1);
 
     // Complainant details: DD (UserType 4) and Sub SO (UserType 14) file for
