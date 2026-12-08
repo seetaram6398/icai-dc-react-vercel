@@ -3524,7 +3524,7 @@ export default function ComplaintDetail() {
           <div className="card-header">
             <div className="card-title">
               <i className="bi bi-envelope-paper" />
-              Wait for Hard Copy
+              Hard Copy Awaited
             </div>
           </div>
           <div className="card-body">
