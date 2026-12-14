@@ -70,4 +70,66 @@ function resolveDocumentPath(value) {
   return findByBasename(path.basename(rel));
 }
 
-module.exports = { resolveDocumentPath, normalizeStoredPath, DOC_ROOT };
+// Vercel Blob is the file store in production. Uploaded files are keyed by the
+// "<Folder>/<filename>" reference stored in the database, so a document that is
+// not on the local disk can still be fetched when building merged PDFs.
+const BLOB_ENABLED = !!process.env.BLOB_READ_WRITE_TOKEN;
+let blob = null;
+function getBlob() {
+  if (BLOB_ENABLED && !blob) {
+    try {
+      blob = require('@vercel/blob');
+    } catch (e) {
+      blob = null;
+    }
+  }
+  return blob;
+}
+
+const BLOB_DIRS = [
+  'Aadhar', 'ComplaintantSignature', 'Brief', 'Misconduct', 'InvestingReport',
+  'OtherCompDoc', 'AudioVideo', 'DigitalEvidenceCertificate', 'Regulator',
+  'DDTOSO', 'CauseList', 'Decision', 'StayAttach', 'SOAction', 'RespondentReply',
+  'DefectResponse', 'Withdrawal', 'ComplaintDocument', 'Workflow', 'InternalWorksheet',
+];
+
+/**
+ * Read the bytes of a stored document from the local Documents folder or, when
+ * running on Vercel, from Vercel Blob.
+ * @returns {Promise<{ rel: string, bytes: Buffer } | null>}
+ */
+async function readDocumentBytes(value) {
+  const rel = normalizeStoredPath(value);
+  if (!rel) return null;
+
+  const local = resolveDocumentPath(value);
+  if (local) {
+    try {
+      return { rel: local.rel, bytes: fs.readFileSync(local.abs) };
+    } catch (e) {
+      /* fall through to blob */
+    }
+  }
+
+  const b = getBlob();
+  if (!b) return null;
+  const candidates = [rel];
+  if (!rel.includes('/')) {
+    BLOB_DIRS.forEach((dir) => candidates.push(`${dir}/${rel}`));
+  }
+  for (const key of candidates) {
+    try {
+      const head = await b.head(key);
+      if (!head || !head.url) continue;
+      const resp = await fetch(head.url);
+      if (!resp.ok) continue;
+      const bytes = Buffer.from(await resp.arrayBuffer());
+      return { rel: key, bytes };
+    } catch (e) {
+      /* try the next candidate */
+    }
+  }
+  return null;
+}
+
+module.exports = { resolveDocumentPath, readDocumentBytes, normalizeStoredPath, DOC_ROOT };

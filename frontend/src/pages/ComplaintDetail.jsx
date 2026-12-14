@@ -2450,7 +2450,7 @@ export default function ComplaintDetail() {
 
   const saveScrutinySheet = async () => {
     if (scSheet?.hasEntity === '1' && !String(scSheet?.entity || '').trim()) {
-      popup.warning('Please enter Entity in respect of which misconduct alleged.');
+      popup.warning('Please enter the Entity involved.');
       return;
     }
     if (scSheet?.isAudioVideo === '1') {
@@ -4394,13 +4394,13 @@ export default function ComplaintDetail() {
           </div>
 
           {ut === 5 && !scSheetSaved && Number(c.StatusID) === 2 && (
-            <div className="alert alert-warning py-2 small">
+            <div className="alert alert-info py-2 small">
               <i className="bi bi-clipboard-plus me-1" />
-              Please submit the Entity &amp; Audio/Video details first, then you can take further action on this complaint.
+              You may fill the Entity &amp; Audio/Video details above at any time. You can take action (including raising defects) below.
             </div>
           )}
 
-          {ut === 5 && !iActedAtCurrent && (scSheetSaved || Number(c.StatusID) === 4) && [2, 4].includes(Number(c.StatusID)) && (
+          {ut === 5 && [2, 4].includes(Number(c.StatusID)) && !(Number(c.StatusID) === 4 && iActedAtCurrent) && (
             <div className="card ds-card mb-4">
               <div className="card-header">
                 <div className="card-title">

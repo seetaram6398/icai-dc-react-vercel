@@ -1,7 +1,6 @@
-const fs = require('fs');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const { query } = require('../config/db');
-const { resolveDocumentPath } = require('./documents');
+const { readDocumentBytes } = require('./documents');
 
 const A4 = [595.28, 841.89];
 const M = 45;
@@ -178,16 +177,10 @@ async function buildDefectSheet(id, opts) {
     if (!d.ResponseAttachment || seen.has(d.ResponseAttachment)) continue;
     seen.add(d.ResponseAttachment);
     const rel = String(d.ResponseAttachment).replace(/\\/g, '/');
-    const resolved = resolveDocumentPath(rel);
-    if (!resolved || !fs.existsSync(resolved.abs)) continue;
+    const read = await readDocumentBytes(rel);
+    if (!read || !read.bytes) continue;
     const ext = rel.split('.').pop().toLowerCase();
-    let bytes;
-    try {
-      bytes = fs.readFileSync(resolved.abs);
-    } catch (e) {
-      console.error('defect sheet attachment read error:', e.message);
-      continue;
-    }
+    const bytes = read.bytes;
     const title = `Supporting document — ${baseName(rel)}`;
     const stamp = (pages) => {
       pages.forEach((p) => {

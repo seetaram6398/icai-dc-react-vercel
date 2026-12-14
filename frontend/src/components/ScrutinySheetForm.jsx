@@ -179,12 +179,12 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
       <div className="col-lg-6">
         <div className="card h-100">
           <div className="card-header bg-warning text-dark fw-semibold">
-            <i className="bi bi-building me-2" />Entity in respect of which misconduct alleged
+            <i className="bi bi-building me-2" />Entity involved
           </div>
           <div className="card-body">
             <div className="mb-3" style={{ maxWidth: 400 }}>
               <label className="form-label small fw-semibold">
-                Whether Entity in respect of which misconduct alleged is applicable?
+                Entity involved?
               </label>
               <select
                 className="form-select"
@@ -201,13 +201,13 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
             {d.hasEntity === '1' && (
               <>
                 <label className="form-label small fw-semibold">
-                  Entity in respect of which misconduct alleged <span className="text-danger">*</span>
+                  Entity involved <span className="text-danger">*</span>
                 </label>
                 <input
                   className="form-control"
                   value={d.entity || ''}
-                  onChange={(e) => set('entity')(e.target.value)}
-                  placeholder="Entity in respect of which misconduct alleged."
+                  onChange={set('entity')(e.target.value)}
+                  placeholder="Entity involved"
                 />
               </>
             )}
@@ -340,7 +340,7 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
     w.document.write('<h1>SCRUTINY SHEET</h1>');
     w.document.write('<p class="sub">(In terms of the Chartered Accountants (Procedure of Investigations of Professional and Other Misconduct and Conduct of Cases) Rules, 2007)</p>');
     w.document.write(`<p class="cno">Complaint No. : ${d.cno || complaintNo || ''}</p>`);
-    w.document.write(`<p class="cno">Entity in respect of which misconduct alleged : ${String(d.entity || '')}</p>`);
+    w.document.write(`<p class="cno">Entity involved : ${String(d.entity || '')}</p>`);
     w.document.write('<table>');
     const row = (num, label, val) =>
       `<tr><td class="n">${num}</td><td class="q">${label}</td><td class="v"><div class="val">${String(val || '')}</div></td></tr>`;

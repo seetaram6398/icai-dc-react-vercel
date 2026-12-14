@@ -2564,17 +2564,18 @@ router.post('/:id/hard-copy', async (req, res) => {
     }
     const receivedDate = String(req.body.receivedDate || '').trim() || null;
     const year = c.Year || new Date().getFullYear();
-    if (c.ComplaintNo == null || String(c.ComplaintNo).trim() === '') {
-      return res.status(400).json({ error: 'The reserved complaint number is missing for this complaint' });
-    }
-    const padded = String(c.ComplaintNo).padStart(3, '0');
-    const finalCompNo = `PR/${padded}/${year}`;
+    // Allocate the next available PR number at the moment the hard copy is
+    // received. The temporary sequence reserved when the online complaint
+    // (TEMP/nnn) was filed would otherwise reuse an old number: e.g. a complaint
+    // filed as TEMP/001/2026 and received after 20 complaints must become
+    // PR/021/2026, not PR/001/2026.
+    const { compNo: finalCompNo, complaintNo: finalComplaintNo } = await generateComplaintNo(false, year, false);
     const fixedSO = await resolveFixedSO();
     await executeNonQuery(
       `UPDATE tbl_NewComplaint
-       SET CompNo=@compNo, StatusID=2, HardCopyReceivedDate=ISNULL(@receivedDate, GETDATE())
+       SET CompNo=@compNo, ComplaintNo=@complaintNo, StatusID=2, HardCopyReceivedDate=ISNULL(@receivedDate, GETDATE())
        WHERE CompID=@id`,
-      { id, compNo: finalCompNo, receivedDate }
+      { id, compNo: finalCompNo, complaintNo: finalComplaintNo, receivedDate }
     );
     await executeNonQuery(
       `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
@@ -3222,7 +3223,7 @@ router.put('/:id', async (req, res) => {
 
 /**
  * PUT /api/complaints/:id/scrutiny
- * Save SO scrutiny details: Entity in respect of which misconduct alleged,
+ * Save SO scrutiny details: Entity involved,
  * Nature of allegation, and the full 19-point Scrutiny Sheet (JSON).
  * Mirrors ASPX btnMisconductAlleged_Click + btnSaveNatureOfAllegation_Click
  * (both write to tbl_NewComplaint). Only the fields provided are updated, so a

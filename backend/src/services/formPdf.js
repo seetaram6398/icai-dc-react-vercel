@@ -2,7 +2,7 @@ const fs = require('fs');
 const fontkit = require('@pdf-lib/fontkit');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const { query } = require('../config/db');
-const { resolveDocumentPath } = require('./documents');
+const { readDocumentBytes } = require('./documents');
 const { buildDefectSheet } = require('./defectSheetPdf');
 const { statusText } = require('../utils/statusText');
 const A4 = [595.28, 841.89];
@@ -143,8 +143,7 @@ async function buildComplaintPdf(id, opts) {
     const rel = String(value).replace(/\\/g, '/');
     if (!rel || seen.has(rel)) return;
     seen.add(rel);
-    const resolved = resolveDocumentPath(rel);
-    if (resolved) attachments.push({ rel, abs: resolved.abs, title });
+    attachments.push({ rel, title });
   };
   docs.forEach((r) => {
     const docName = sanitize(r.DocumentID).trim();
@@ -176,13 +175,13 @@ async function buildComplaintPdf(id, opts) {
 
   // ---- Embed form images (photo, PAN/Aadhar, signature) ----
   const readImage = async (value, kind) => {
-    const resolved = value ? resolveDocumentPath(String(value).replace(/\\/g, '/')) : null;
-    if (!resolved) return null;
-    const ext = String(resolved.abs).split('.').pop().toLowerCase();
+    if (!value) return null;
+    const read = await readDocumentBytes(String(value).replace(/\\/g, '/'));
+    if (!read) return null;
+    const ext = String(read.rel).split('.').pop().toLowerCase();
     if (!IMAGE_EXT.includes(ext)) return null;
     try {
-      const bytes = fs.readFileSync(resolved.abs);
-      const img = ext === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+      const img = ext === 'png' ? await doc.embedPng(read.bytes) : await doc.embedJpg(read.bytes);
       return { obj: img, w: img.width, h: img.height, kind };
     } catch (e) {
       return null;
@@ -790,14 +789,19 @@ async function buildComplaintPdf(id, opts) {
   }
 
   // ---------- Attachments ----------
-  if (attach.length) {
+  const readableAttachments = [];
+  for (const f of attach) {
+    const read = await readDocumentBytes(f.rel);
+    if (read && read.bytes) readableAttachments.push({ ...f, bytes: read.bytes });
+  }
+  if (readableAttachments.length) {
     page = doc.addPage(A4);
     y = A4[1] - M;
     headingRow('', isInformation ? 'Documents Attached to this Information' : 'Documents Attached to this Complaint');
-    for (const f of attach) {
+    for (const f of readableAttachments) {
       const name = f.title || f.rel.split('/').pop();
       const ext = f.rel.split('.').pop().toLowerCase();
-      const bytes = fs.readFileSync(f.abs);
+      const bytes = f.bytes;
 
       const stampDocs = (pages) => {
         for (const p of pages) {

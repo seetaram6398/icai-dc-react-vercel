@@ -67,7 +67,7 @@ const emptyForm = {
   regulatorName: '', regulatorDesignation: '', regulatorId: '', regulatorAttachment: '',
   briefStatement: '', briefAttachment: '', particularMisconduct: '', misconductAttachment: '',
   paymentMode: '', paymentDate: '', transRefNo: '', gstinNo: '', instrumentNo: '',
-  instrumentDate: '', taxableAmount: '2950', taxRate: '18', paymentDetails: '',
+  instrumentDate: '', taxableAmount: '2950', taxRate: '18',
   gstType: 'CGST&SGST',
   natureOfAllegation: '',
   verificationDate: '', verificationTime: '', verificationPlace: '',
@@ -566,7 +566,6 @@ export default function FileComplaint({ informationMode = false }) {
           instrumentDate: toDateInput(d.InstrumentDate),
           taxableAmount: d.TaxableAmount != null ? String(d.TaxableAmount) : '',
           taxRate: d.TaxRate != null ? String(d.TaxRate) : '',
-          paymentDetails: d.PaymentDetails || '',
           gstType: d.GSTType || 'CGST&SGST',
           natureOfAllegation: d.NatureOfAllegation || '',
           verificationDate: toDateInput(d.VerificationDate) || toDateInput(new Date()),
@@ -937,6 +936,18 @@ export default function FileComplaint({ informationMode = false }) {
     const notKnown = schedule === NOT_KNOWN_SCHEDULE;
     if (!schedule) { popup.warning('Please select Schedule Number'); return; }
     if (!notKnown && (!partNo || !itemNo)) { popup.warning('Please select Part Number and Item Number'); return; }
+    if (!notKnown && misconductDate && isFutureDate(misconductDate)) {
+      popup.warning('Misconduct Date cannot be in the future');
+      return;
+    }
+    if (!notKnown && misconductDateFrom && isFutureDate(misconductDateFrom)) {
+      popup.warning('Misconduct Period Date From cannot be in the future');
+      return;
+    }
+    if (!notKnown && misconductDateTo && isFutureDate(misconductDateTo)) {
+      popup.warning('Misconduct Period Date To cannot be in the future');
+      return;
+    }
     if (!notKnown && misconductDateFrom && misconductDateTo && !isDateRangeOk(misconductDateFrom, misconductDateTo)) {
       popup.warning('Misconduct Period Date To must be on or after Date From');
       return;
@@ -1113,12 +1124,10 @@ export default function FileComplaint({ informationMode = false }) {
       if (!form.resStateId) return 'Please select Communication State';
       if (!form.resCityId) return 'Please select Communication City';
     } else {
-    if (!form.firmNo) return 'Please enter Firm No';
-    if (!/^[A-Za-z0-9-]{1,20}$/.test(String(form.firmNo).trim())) return 'Please enter a valid Firm No (letters/digits)';
+    if (form.firmNo && !/^[A-Za-z0-9-]{1,20}$/.test(String(form.firmNo).trim())) return 'Please enter a valid Firm No (letters/digits)';
     if (!form.nameOfFirm) return 'Please enter Name of Firm';
     if (!isValidFirmName(form.nameOfFirm)) return 'Please enter a valid Name of Firm';
-      if (!form.resEmail) return 'Please enter Firm Email ID';
-      if (!isValidEmail(form.resEmail)) return 'Please enter a valid Firm Email ID';
+      if (form.resEmail && !isValidEmail(form.resEmail)) return 'Please enter a valid Firm Email ID';
       if (form.resMobile && !isValidMobile(form.resMobile, form.resCountryCode)) {
         return String(form.resCountryCode) === '91'
           ? 'Please enter a valid 10-digit Mobile No (starting 6-9)'
@@ -1142,17 +1151,13 @@ export default function FileComplaint({ informationMode = false }) {
       if (!form.paymentMode) return 'Please select Mode of Payment';
       if (!form.paymentDate) return 'Please enter Payment Date';
       if (isFutureDate(form.paymentDate)) return 'Payment Date cannot be in the future';
-      if (!form.transRefNo) return 'Please enter Transaction Reference No';
-      if (String(form.transRefNo).trim().length < 3) return 'Please enter a valid Transaction Reference No';
-      if (!form.instrumentNo) return 'Please enter Instrument Number';
-      if (String(form.instrumentNo).trim().length < 3) return 'Please enter a valid Instrument Number';
-      if (!form.instrumentDate) return 'Please enter Instrument Date';
-      if (isFutureDate(form.instrumentDate)) return 'Instrument Date cannot be in the future';
+      if (form.transRefNo && String(form.transRefNo).trim().length < 3) return 'Please enter a valid Transaction Reference No';
+      if (form.instrumentNo && String(form.instrumentNo).trim().length < 3) return 'Please enter a valid Instrument Number';
+      if (form.instrumentDate && isFutureDate(form.instrumentDate)) return 'Instrument Date cannot be in the future';
       if (!form.taxableAmount) return 'Please enter Taxable Amount';
       if (!(parseFloat(form.taxableAmount) > 0)) return 'Please enter a valid Taxable Amount';
       if (!form.taxRate) return 'Please enter Tax Rate';
       if (form.gstinNo && !isValidGstin(form.gstinNo)) return 'Please enter a valid GSTIN (15 characters, e.g., 22AAAAA0000A1Z5)';
-      if (!form.paymentDetails) return 'Please enter Payment Details Like DD';
     }
     if (!String(form.verificationDate || '').trim()) return 'Please enter Verification Date';
     if (!isSubSO && !isInformant && isFutureDate(form.verificationDate)) return 'Verification Date cannot be in the future';
@@ -1183,7 +1188,7 @@ export default function FileComplaint({ informationMode = false }) {
         resProfessionalAddress: T(form.resProfessionalAddress),
         resCommunicationAddress: T(form.resCommunicationAddress),
         transRefNo: T(form.transRefNo), instrumentNo: T(form.instrumentNo),
-        gstinNo: T(form.gstinNo), paymentDetails: T(form.paymentDetails),
+        gstinNo: T(form.gstinNo),
         briefStatement: T(form.briefStatement),
         briefAttachment: form.briefAttachment,
         particularMisconduct: T(form.briefStatement) || T(form.particularMisconduct),
@@ -1589,7 +1594,7 @@ export default function FileComplaint({ informationMode = false }) {
           {form.resType === 'firm' ? (
             <div className="row g-3 mb-3">
               <div className="col-md-4">
-                <label className="form-label">Firm No<span className="req-asterisk"> *</span></label>
+                <label className="form-label">Firm No</label>
                 <input className="form-control" value={form.firmNo} onChange={set('firmNo')} />
               </div>
               <div className="col-md-4">
@@ -1672,7 +1677,7 @@ export default function FileComplaint({ informationMode = false }) {
                   <input className="form-control" value={form.resMobile} onChange={set('resMobile')} inputMode="numeric" maxLength={10} />
                 </div>
                 <div className="col-md-6">
-                  <label className="form-label">Firm Email ID<span className="req-asterisk"> *</span></label>
+                  <label className="form-label">Firm Email ID</label>
                   <input type="email" className="form-control" maxLength={100} value={form.resEmail} onChange={set('resEmail')} />
                 </div>
               </>
@@ -1881,7 +1886,7 @@ export default function FileComplaint({ informationMode = false }) {
                 </div>
                 <div className="col-md-3">
                   <label className="form-label">Misconduct Date</label>
-                  <input type="date" className="form-control" value={scheduleItem.misconductDate} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDate: e.target.value })} />
+                  <input type="date" className="form-control" max={toDateInput(new Date())} value={scheduleItem.misconductDate} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDate: e.target.value })} />
                 </div>
               </>
             )}
@@ -1891,11 +1896,11 @@ export default function FileComplaint({ informationMode = false }) {
               <>
                 <div className="col-md-3">
                   <label className="form-label">Misconduct Period Date From</label>
-                  <input type="date" className="form-control" value={scheduleItem.misconductDateFrom} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateFrom: e.target.value })} />
+                  <input type="date" className="form-control" max={toDateInput(new Date())} value={scheduleItem.misconductDateFrom} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateFrom: e.target.value })} />
                 </div>
                 <div className="col-md-3">
                   <label className="form-label">Misconduct Period Date To</label>
-                  <input type="date" className="form-control" value={scheduleItem.misconductDateTo} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateTo: e.target.value })} />
+                  <input type="date" className="form-control" max={toDateInput(new Date())} value={scheduleItem.misconductDateTo} onChange={(e) => setScheduleItem({ ...scheduleItem, misconductDateTo: e.target.value })} />
                 </div>
               </>
             )}
@@ -1953,7 +1958,7 @@ export default function FileComplaint({ informationMode = false }) {
                 <input type="date" className="form-control" value={form.paymentDate} onChange={set('paymentDate')} />
               </div>
               <div className="col-md-3">
-                <label className="form-label">Transaction Reference No<span className="req-asterisk"> *</span></label>
+                <label className="form-label">Transaction Reference No</label>
                 <input className="form-control" value={form.transRefNo} onChange={set('transRefNo')} />
               </div>
               <div className="col-md-3">
@@ -1961,11 +1966,11 @@ export default function FileComplaint({ informationMode = false }) {
                 <input className="form-control" maxLength={15} value={form.gstinNo} onChange={set('gstinNo')} />
               </div>
               <div className="col-md-3">
-                <label className="form-label">Instrument Number<span className="req-asterisk"> *</span></label>
+                <label className="form-label">Instrument Number</label>
                 <input className="form-control" value={form.instrumentNo} onChange={set('instrumentNo')} />
               </div>
               <div className="col-md-3">
-                <label className="form-label">Instrument Date<span className="req-asterisk"> *</span></label>
+                <label className="form-label">Instrument Date</label>
                 <input type="date" className="form-control" value={form.instrumentDate} onChange={set('instrumentDate')} />
               </div>
               <div className="col-md-2">
@@ -1982,10 +1987,6 @@ export default function FileComplaint({ informationMode = false }) {
               <div className="col-md-2">
                 <label className="form-label">Tax Rate<span className="req-asterisk"> *</span></label>
                 <input type="number" className="form-control" value={form.taxRate} onChange={set('taxRate')} readOnly />
-              </div>
-              <div className="col-md-6">
-                <label className="form-label">Payment Details Like DD<span className="req-asterisk"> *</span></label>
-                <input className="form-control" value={form.paymentDetails} onChange={set('paymentDetails')} />
               </div>
             </div>
           )}
