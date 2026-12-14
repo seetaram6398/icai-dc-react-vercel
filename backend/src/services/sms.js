@@ -4,34 +4,18 @@
  * Docs: QSGenericReceiver. The DLT-approved message text must be sent exactly
  * as approved; changing it may cause delivery failure.
  *
- * Configuration (backend/.env or Vercel Project Settings):
- *   SMS_ACCESS_KEY          Access key shared by the provider (required to send)
- *   SMS_HEADER              Sender ID / header           (default HOICAI)
- *   SMS_DLT_TEMPLATE_ID     DLT template id              (default 1177179515745327380)
- *   SMS_DLT_ENTITY_ID       Optional DLT entity id
- *   SMS_API_URL             Override gateway endpoint
- *   SMS_TIMEOUT_MS          Request timeout in ms        (default 15000)
+ * Configuration lives in src/config/sms.js (env: backend/.env or Vercel
+ * Project Settings). See backend/.env.example for the full list.
  */
-
-const DEFAULTS = {
-  apiUrl: 'https://transapi.pinnacle.in/genericapi/QSGenericReceiver',
-  header: 'HOICAI',
-  type: 'PM',
-  version: '1.0',
-  dltTemplateId: '1177179515745327380',
-};
+const { sms } = require('../config/sms');
 
 // Service - Implicit: the pre-approved compliance / login reminder. This text
 // must stay unchanged to match the DLT template.
 const APPROVED_TEMPLATE_MESSAGE =
   'Dear Sir/Madam, You are requested to visit the ICAI Disciplinary Portal using the credentials shared to your registered email and ensure compliance within the stipulated time.';
 
-function accessKey() {
-  return String(process.env.SMS_ACCESS_KEY || '').trim();
-}
-
 function isSmsConfigured() {
-  return accessKey().length > 0;
+  return sms.accessKey.length > 0;
 }
 
 /**
@@ -80,26 +64,26 @@ async function sendSms(to, message, opts = {}) {
     console.warn(`SMS skipped (empty message): to=${dest}`);
     return { sent: false, reason: 'empty_message' };
   }
-  const key = accessKey();
+  const key = sms.accessKey;
   if (!key) {
     console.warn(`SMS skipped (SMS_ACCESS_KEY not configured): to=${dest}`);
     return { sent: false, reason: 'not_configured' };
   }
 
-  const endpoint = process.env.SMS_API_URL || DEFAULTS.apiUrl;
+  const endpoint = sms.apiUrl;
   const query = buildQuery({
-    version: process.env.SMS_VERSION || DEFAULTS.version,
-    header: process.env.SMS_HEADER || DEFAULTS.header,
-    type: process.env.SMS_TYPE || DEFAULTS.type,
+    version: sms.version,
+    header: sms.header,
+    type: sms.type,
     accesskey: key,
     dest,
-    dlt_template_id: opts.templateId || process.env.SMS_DLT_TEMPLATE_ID || DEFAULTS.dltTemplateId,
-    dlt_entity_id: process.env.SMS_DLT_ENTITY_ID,
+    dlt_template_id: opts.templateId || sms.dltTemplateId,
+    dlt_entity_id: sms.dltEntityId,
     msg,
   });
   const url = `${endpoint}${endpoint.includes('?') ? '&' : '?'}${query}`;
 
-  const timeoutMs = Number(process.env.SMS_TIMEOUT_MS || 15000);
+  const timeoutMs = Number(sms.timeoutMs || 15000);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
