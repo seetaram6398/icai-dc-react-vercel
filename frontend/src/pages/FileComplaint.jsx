@@ -1399,15 +1399,6 @@ export default function FileComplaint({ informationMode = false }) {
                   <label className="form-label">Designation / Capacity<span className="req-asterisk"> *</span></label>
                   <input className="form-control" value={form.regulatorDesignation} onChange={set('regulatorDesignation')} maxLength={200} />
                 </div>
-                <div className="col-md-4">
-                  <FileUploadInput
-                    label="Authorization / Resolution Letter"
-                    hint={`${PDF_HINT}`}
-                    accept=".pdf" sizeMB={10}
-                    current={form.regulatorAttachment}
-                    onUpload={(path) => setForm({ ...form, regulatorAttachment: path })}
-                  />
-                </div>
               </>
             )}
             {(isInformant || isSubSO) && (
