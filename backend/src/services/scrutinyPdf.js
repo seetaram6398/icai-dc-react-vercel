@@ -146,7 +146,9 @@ async function buildScrutinyPdf(id) {
   }
   const d = { ...defaults };
   Object.keys(saved).forEach((k) => {
-    if (saved[k] !== null && saved[k] !== undefined && String(saved[k]).trim() !== '') d[k] = saved[k];
+    // A saved empty string is an intentional clear of a prefilled default, so
+    // overlay by key presence rather than only non-empty values.
+    if (saved[k] !== null && saved[k] !== undefined) d[k] = saved[k];
   });
   if (c.CompNo) d.cno = c.CompNo;
 
@@ -178,6 +180,10 @@ async function buildScrutinyPdf(id) {
   );
   y -= 16;
   page.drawText(`Complaint No. : ${d.cno || ''}`, { x: M, y, size: 10, font: fontB, color: DARK });
+  if (String(d.hasEntity || '0') === '1') {
+    y -= 14;
+    page.drawText(`Entity involved : ${d.entity || ''}`, { x: M, y, size: 10, font: fontB, color: DARK });
+  }
   y -= 6;
   page.drawRectangle({ x: M, y, width: CW, height: 0.8, color: NAVY });
   y -= 10;

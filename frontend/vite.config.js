@@ -8,6 +8,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:5000',
       '/documents': 'http://localhost:5000',
+      // '/api': 'https://dcexisting.tinfotech.com',
+      // '/documents': 'https://dcexisting.tinfotech.com',
     },
   },
 });

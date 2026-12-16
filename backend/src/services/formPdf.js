@@ -75,7 +75,8 @@ async function buildComplaintPdf(id, opts) {
             u.Landmark AS ComplainantLandmark, u.City AS ComplainantCity, u.Pincode AS ComplainantPincode,
             u.CountryCode AS ComplainantCountryCode, u.STDCode AS ComplainantSTDCode, u.LandlineNo AS ComplainantLandline,
             sc.StateName AS CompStateName, cc.CityName AS CompCityName,
-            sr.StateName AS ResStateName, cr.CityName AS ResCityName
+            sr.StateName AS ResCommStateName, cr.CityName AS ResCommCityName,
+            pfState.StateName AS FirmProfStateName, pfCity.CityName AS FirmProfCityName
      FROM tbl_NewComplaint nc
      LEFT JOIN tbl_StatusMaster sm ON nc.StatusID = sm.StatusID
      LEFT JOIN tbl_CompType ct ON nc.CompType = ct.CompTypeID
@@ -85,6 +86,8 @@ async function buildComplaintPdf(id, opts) {
      LEFT JOIN tbl_CityMaster cc ON nc.CityID = cc.CityID
      LEFT JOIN tbl_StateMaster sr ON nc.RStateID = sr.StateID
      LEFT JOIN tbl_CityMaster cr ON nc.RCityID = cr.CityID
+     LEFT JOIN tbl_StateMaster pfState ON nc.FirmProfStateID = pfState.StateID
+     LEFT JOIN tbl_CityMaster pfCity ON nc.FirmProfCityID = pfCity.CityID
      WHERE nc.CompID=@id`,
     { id }
   );
@@ -150,11 +153,10 @@ async function buildComplaintPdf(id, opts) {
     addAttachment(r.DocURL, /^na$/i.test(docName) || !docName ? 'Document/Evidence' : `Document/Evidence - ${docName}`);
   });
   addAttachment(c.BriefAttachment, 'Particulars of Allegations');
-  addAttachment(c.MisconductAttachment, 'Particular of Misconduct');
   addAttachment(c.RegulatorAttachment, 'Authorization Letter');
   addAttachment(c.InvestigatingReport, 'Investigation Report');
-  // The complainant photo, PAN copy and signature are already part of the form
-  // itself; they must not be appended again as full-page images at the end.
+  // The complainant's identity proof is embedded in the form itself; it and the
+  // signature must not be appended again as full-page images at the end.
   const attach = attachments;
 
   const doc = await PDFDocument.create();
@@ -173,7 +175,7 @@ async function buildComplaintPdf(id, opts) {
     if (calB) infoFontB = await doc.embedFont(calB, { subset: true });
   }
 
-  // ---- Embed form images (photo, PAN/Aadhar, signature) ----
+  // ---- Embed form images (identity proof only) ----
   const readImage = async (value, kind) => {
     if (!value) return null;
     const read = await readDocumentBytes(String(value).replace(/\\/g, '/'));
@@ -187,9 +189,10 @@ async function buildComplaintPdf(id, opts) {
       return null;
     }
   };
-  const [aadharImg, signImg] = await Promise.all([
+  // Only the identity proof belongs in the generated Form I. The complainant's
+  // signature stays on the physical hard copy and is never embedded here.
+  const [aadharImg] = await Promise.all([
     readImage(c.AadharPhoto, 'aadhar'),
-    readImage(c.ComplaintantSignature, 'sign'),
   ]);
 
   let page = doc.addPage(A4);
@@ -558,7 +561,7 @@ async function buildComplaintPdf(id, opts) {
     { cells: [
       tcell(COLS[0], ''),
       tcell(COLS[1], 'Signature of the Complainant:', { bold: true }),
-      icell(COLS[2], [signImg], 110, 38),
+      tcell(COLS[2], '', { noBorder: true }),
     ]},
 
     // ----- VERIFICATION -----
@@ -630,20 +633,38 @@ async function buildComplaintPdf(id, opts) {
     const pin24 = '.'.repeat(24);
     const numDots = (n) => dotBlock(48, IC[3], `${n}. `);
     const spacer = (h) => ({ cells: [{ w: CW, h, lines: [], noBorder: true }] });
+    const respondentName = isFirm ? (sanitize(c.NameofFirm) || sanitize(c.ResName)) : sanitize(c.ResName);
     const resRegNo = [isFirm ? c.FirmNo : '', c.ResRegistrationNo].filter((v) => sanitize(v)).join(', ');
-    const resStateCity = [c.ResStateName, c.ResCityName].filter((v) => sanitize(v)).join(', ');
+    // Column 4 is the respondent's professional address. For members the labels
+    // are stored in RStateName/RCityName; RStateID/RCityID are the separate
+    // communication place IDs used in column 3.
+    const profStateName = isFirm
+      ? (sanitize(c.FirmProfStateName) || sanitize(c.RStateName))
+      : sanitize(c.RStateName);
+    const profCityName = isFirm
+      ? (sanitize(c.FirmProfCityName) || sanitize(c.RCityName))
+      : sanitize(c.RCityName);
+    const resStateCity = [profStateName, profCityName].filter(Boolean).join(', ');
     const resProfFull = [sanitize(c.ResProfAddress) || dot216, resStateCity].filter(Boolean).join('\n');
     const allegationEntries = [];
-    if (sanitize(c.ParticularMisconduct)) allegationEntries.push(detail(c.ParticularMisconduct));
+    const seenAllegations = new Set();
+    const addAllegation = (text) => {
+      const value = String(text || '').trim();
+      if (!value) return;
+      const key = value.replace(/\s+/g, ' ').toLowerCase();
+      if (seenAllegations.has(key)) return; // Column 5 must not repeat an allegation
+      seenAllegations.add(key);
+      allegationEntries.push(value);
+    };
+    if (sanitize(c.ParticularMisconduct)) addAllegation(detail(c.ParticularMisconduct));
     schedules.forEach((s) => {
       const parts = [
         sanitize(s.ScheduleName),
         sanitize(s.PartNo) ? `Part ${sanitize(s.PartNo)}` : '',
         sanitize(s.ItemName) ? `Item ${sanitize(s.ItemName)}` : '',
       ].filter(Boolean);
-      if (parts.length) allegationEntries.push(parts.join(' - '));
+      addAllegation(parts.join(' - '));
     });
-    if (sanitize(c.BriefStatement)) allegationEntries.push(detail(c.BriefStatement));
     const allegationText = Array.from({ length: 5 }, (_, i) => allegationEntries[i] ? `${i + 1}. ${allegationEntries[i]}` : numDots(i + 1)).join('\n');
     const evidenceText = evidenceLines.length ? evidenceLines.join('\n') : dot144;
     const personText = factPersons.length
@@ -655,9 +676,7 @@ async function buildComplaintPdf(id, opts) {
     const verifDay = verificationDay || '.'.repeat(24);
     const verifPeriod = verificationMonthYear || `${'.'.repeat(24)} 20${'.'.repeat(8)}`;
     const verifPlace = infoPlace || '.'.repeat(24);
-    const signatureCell = (w) => signImg
-      ? { ...icell(w, [signImg], 110, 38), align: 'r', noBorder: true }
-      : t(w, `Signature of the ${who}`, { align: 'r', noBorder: true });
+    const signatureCell = (w) => t(w, '', { align: 'r', noBorder: true });
     templateRows = [
       { cells: [t(CW, isInformation ? 'INFORMATION' : 'FORM I', { bold: true, align: 'c', noBorder: true })] },
       { cells: [t(CW, '[See sub-rule (1) of Rule 3]', { bold: true, size: 9, align: 'c', noBorder: true })] },
@@ -672,7 +691,7 @@ async function buildComplaintPdf(id, opts) {
         cells: [
           cbox(IC[0], '2.', { align: 'c' }),
           cbox(LABEL_W, `Name of the member/firm against whom ${matter} is being made:(with membership number/registration number of the firm, if known)`),
-          cbox(IC[3], [sanitize(c.ResName) || dot216, resRegNo ? `(${resRegNo})` : ''].filter(Boolean).join('\n')),
+          cbox(IC[3], [respondentName || dot216, resRegNo ? `(${resRegNo})` : ''].filter(Boolean).join('\n')),
         ],
       },
       {

@@ -56,6 +56,67 @@ router.use((req, res, next) => {
   return next();
 });
 
+// Fields that must be present on every submitted complaint (drafts and
+// information records stay optional). The same rules are applied on create and
+// update so the server never accepts a payload the form itself would reject.
+const VALID_IDENTITY_TYPES = new Set(['PAN', 'AADHAAR', 'VOTER_ID', 'PASSPORT', 'DRIVING_LICENCE', 'OTHER']);
+const IDENTITY_NUMBER_PATTERNS = {
+  PAN: /^[A-Z]{3}[PCHFATBLJGK][A-Z][0-9]{4}[A-Z]$/i,
+  AADHAAR: /^\d{12}$/,
+  VOTER_ID: /^[A-Z0-9]{6,20}$/i,
+  PASSPORT: /^[A-Z0-9]{6,12}$/i,
+  DRIVING_LICENCE: /^[A-Z0-9\-\/]{6,20}$/i,
+  OTHER: /^[A-Z0-9\-\/ ]{4,30}$/i,
+};
+
+function validateSubmissionFields(b, { isDraft, isInformant, compTypeName }) {
+  if (isDraft || isInformant) return null;
+
+  const identityType = String(b.identityType || '').trim().toUpperCase();
+  if (!VALID_IDENTITY_TYPES.has(identityType)) return 'Please select Identity Type';
+  const identityNumber = String(b.aadharNo || '').trim();
+  if (!identityNumber) return 'Please enter Identity Number';
+  const pattern = IDENTITY_NUMBER_PATTERNS[identityType];
+  if (pattern && !pattern.test(identityNumber.toUpperCase())) {
+    return 'Please enter a valid Identity Number';
+  }
+  if (!String(b.aadharPhoto || '').trim()) return 'Please upload Identity Proof';
+
+  // Organisation / entity complainants must identify the entity and the person
+  // authorised to sign on its behalf (Rule 3(2)-(4)).
+  if (compTypeName && !/individual/i.test(String(compTypeName))) {
+    if (!String(b.regulatorName || '').trim()) return 'Please enter Organisation / Entity Name';
+    if (!String(b.regulatorDesignation || '').trim()) return 'Please enter Designation / Capacity';
+  }
+  return null;
+}
+
+// RStateName / RCityName are the respondent's professional place names, while
+// RStateID / RCityID are the communication place IDs. Older drafts and direct
+// API callers may send only the firm's professional IDs, so resolve the missing
+// labels from the masters instead of leaving Form I column 4 blank.
+async function resolveProfessionalPlaceNames(b, cur) {
+  const current = cur || {};
+  const isFirm = b.isFirm === undefined || b.isFirm === null
+    ? Number(current.IsFirm) === 1
+    : !!(b.isFirm === true || b.isFirm === 1 || b.isFirm === '1');
+  let stateName = String(b.rStateName ?? b.resStateName ?? current.RStateName ?? '').trim();
+  let cityName = String(b.rCityName ?? b.resCityName ?? current.RCityname ?? current.RCityName ?? '').trim();
+  if (isFirm) {
+    const stateId = b.firmProfStateId ?? current.FirmProfStateID;
+    const cityId = b.firmProfCityId ?? current.FirmProfCityID;
+    if (!stateName && stateId) {
+      const rows = await query('SELECT StateName FROM tbl_StateMaster WHERE StateID=@id', { id: stateId });
+      stateName = String(rows[0]?.StateName || '').trim();
+    }
+    if (!cityName && cityId) {
+      const rows = await query('SELECT CityName FROM tbl_CityMaster WHERE CityID=@id', { id: cityId });
+      cityName = String(rows[0]?.CityName || '').trim();
+    }
+  }
+  return { stateName: stateName || null, cityName: cityName || null };
+}
+
 async function getComplaintAccess(req, id) {
   try {
     const rows = await query('SELECT CompID, UserID, ResEmailID, ClubbedWithCompID, IsInformant FROM tbl_NewComplaint WHERE CompID=@id', { id });
@@ -858,14 +919,16 @@ async function buildDownloadDoc(id, kind, origin) {
     fr([fc(isInformation ? 'Type of Information' : 'Type of Complaint', val(c.CompTypeName)), fc('Name', val(c.Name)), fc('Email ID', val(c.EmailID))]) +
     (isIndividual
       ? fr([fc('S/D/O', val(c.Salutation)), fc('Relation Name', val(c.RelationName)), fc('', '')])
-      : fr([fc('Regulator', val(c.RegulatorNameMaster)), fc('Name of Regulator', val(c.RegulatorName)), fc('Designation', val(c.RegulatorDesignation))]) +
+      : fr([fc('Regulator (if any)', val(c.RegulatorNameMaster)), fc('Organisation / Entity Name', val(c.RegulatorName)), fc('Designation / Capacity', val(c.RegulatorDesignation))]) +
         fr([fc('Authorization Letter', docAnchor(c.RegulatorAttachment, 'View Authorization Letter'), 3)])) +
     fr([fc('Membership No.', val(c.CompMembershipNo)), fc('Country Code', val(c.CountryCode)), fc('Mobile No', val(c.MobileNo))]) +
     fr([fc('STD Code', val(c.STDCode)), fc('Landline No', val(c.LandlineNo)), fc('', '')]) +
     fr([fc('Flat, House no., Building, Company, Apartment', val(c.Address)), fc('Area, Street, Sector, Village', val(c.Area)), fc('Landmark', val(c.Landmark))]) +
     fr([fc('State', val(c.ComplainantStateName)), fc('City', val(c.ComplainantCityName)), fc('Pincode', val(c.PinCode))]) +
     fr([fc('Region', val(c.Region)), fc(({ PAN: 'PAN No.', AADHAAR: 'Aadhaar No.', VOTER_ID: 'Voter ID No.', PASSPORT: 'Passport No.', DRIVING_LICENCE: 'Driving Licence No.', OTHER: 'Identity No.' }[c.IdentityType] || 'Identity No.'), val(c.AadharNo)), fc('', '')]) +
-    fr([fc(imgCell(c.AadharPhoto, (({ PAN: 'PAN Card', AADHAAR: 'Aadhaar Card', VOTER_ID: 'Voter ID Card', PASSPORT: 'Passport', DRIVING_LICENCE: 'Driving Licence', OTHER: 'Identity Proof' }[c.IdentityType] || 'Identity Proof') + ' Photo'))), fc(imgCell(c.ComplaintantSignature, isInformation ? 'Informant Signature' : 'Complainant Signature')), fc('')])
+    // The signature is supplied on the physical hard copy; never print it in
+    // the downloadable Form I / compilation document.
+    fr([fc(imgCell(c.AadharPhoto, (({ PAN: 'PAN Card', AADHAAR: 'Aadhaar Card', VOTER_ID: 'Voter ID Card', PASSPORT: 'Passport', DRIVING_LICENCE: 'Driving Licence', OTHER: 'Identity Proof' }[c.IdentityType] || 'Identity Proof') + ' Photo'))), fc('', ''), fc('')])
   );
 
   const secII = section(
@@ -879,7 +942,7 @@ async function buildDownloadDoc(id, kind, origin) {
     fr([fc('Professional Address', val(c.ResProfAddress)), fc('Communication Address', val(c.ResCommAddress)), fc('', '')]) +
     fr([
       fc('Professional State', val(isFirm ? c.FirmStateName : c.RStateName)),
-      fc('Professional City', val(isFirm ? c.FirmCityName : c.RCityname)),
+      fc('Professional City', val(isFirm ? c.FirmCityName : c.RCityName)),
       fc('Communication State', val(c.ComStateName)),
     ]) +
     fr([fc('Communication City', val(c.ComCityName)), fc('Professional Region', val(c.RRegion)), fc('Communication Region', val(c.RComRegion))]) +
@@ -1126,7 +1189,8 @@ router.get('/:id/scrutiny/prefill', async (req, res) => {
       try {
         const saved = JSON.parse(c.ScrutinySheet) || {};
         Object.keys(saved).forEach((k) => {
-          if (saved[k] !== null && saved[k] !== undefined && String(saved[k]).trim() !== '') {
+          // Saved values, including intentional clears, win over auto-fill.
+          if (saved[k] !== null && saved[k] !== undefined) {
             sheet[k] = saved[k];
           }
         });
@@ -2673,13 +2737,19 @@ router.put('/:id', async (req, res) => {
     const existing = await query('SELECT * FROM tbl_NewComplaint WHERE CompID=@id', { id });
     if (existing.length === 0) return res.status(404).json({ error: 'Complaint not found' });
     const cur = existing[0];
-    const compTypeRow = await query('SELECT IsGov FROM tbl_CompType WHERE CompTypeID=@id', {
+    const compTypeRow = await query('SELECT CompTypeID, CompTypeName, IsGov FROM tbl_CompType WHERE CompTypeID=@id', {
       id: b.compTypeId || cur.CompType || 0,
     });
     const isGov = compTypeRow.length > 0 && Number(compTypeRow[0].IsGov) === 1;
     const isDraft = b.isDraft === true || b.isDraft === 1 || b.isDraft === '1';
     const wasDraft = Number(cur.IsTemp) === 1;
     const isInformantRecord = userType === 15 || Number(cur.IsInformant) === 1;
+    const submissionError = validateSubmissionFields(b, {
+      isDraft,
+      isInformant: isInformantRecord,
+      compTypeName: compTypeRow[0]?.CompTypeName || '',
+    });
+    if (submissionError) return res.status(400).json({ error: submissionError });
     if (!isDraft && !isInformantRecord) {
       if (!b.briefAttachment && !String(b.briefStatement || '').trim()) {
         return res.status(400).json({ error: 'Please upload Particulars of Allegations or enter a remark' });
@@ -2738,6 +2808,7 @@ router.put('/:id', async (req, res) => {
         if (regionRow.length) complainantRegion = regionRow[0].Region;
       } catch (_) {}
     }
+    const professionalPlaces = await resolveProfessionalPlaceNames(b, cur);
 
     let ownerUserId = Number(cur.UserID);
     let complainantLogin = null;
@@ -2856,8 +2927,8 @@ router.put('/:id', async (req, res) => {
         cityId: b.cityId ?? cur.CityID ?? null,
         pincode: b.pincode ?? cur.Pincode ?? null,
         region: complainantRegion || cur.Region || null,
-        rStateName: b.resRStateName ?? cur.RStateName ?? null,
-        rCityName: b.resRCityName ?? cur.RCityname ?? null,
+        rStateName: professionalPlaces.stateName,
+        rCityName: professionalPlaces.cityName,
         rStateId: b.resStateId ?? cur.RStateID ?? null,
         rCityId: b.resCityId ?? cur.RCityID ?? null,
         rRegion: resRegion || cur.RRegion || null,
@@ -3242,6 +3313,12 @@ router.put('/:id/scrutiny', async (req, res) => {
       req.body.scrutinySheet !== undefined && req.body.scrutinySheet !== null
         ? JSON.stringify(req.body.scrutinySheet)
         : null;
+    const sheetValues = req.body.scrutinySheet && typeof req.body.scrutinySheet === 'object'
+      ? req.body.scrutinySheet
+      : null;
+    if (sheetValues && String(sheetValues.hasEntity || '0') === '1' && !entityMisconduct) {
+      return res.status(400).json({ error: 'Please enter Entity involved' });
+    }
     const audioVideo = Array.isArray(req.body.audioVideo) ? req.body.audioVideo : null;
     const digitalEvidenceCert =
       req.body.digitalEvidenceCert !== undefined && req.body.digitalEvidenceCert !== null
@@ -4146,6 +4223,12 @@ router.post('/', async (req, res) => {
       id: b.compTypeId || 0,
     });
     const isGov = compType.length > 0 && Number(compType[0].IsGov) === 1;
+    const submissionError = validateSubmissionFields(b, {
+      isDraft,
+      isInformant,
+      compTypeName: compType[0]?.CompTypeName || '',
+    });
+    if (submissionError) return res.status(400).json({ error: submissionError });
     const { compNo: finalCompNo, complaintNo } = await generateComplaintNo(isGov, year, isInformant);
     const tempCompNo = `TEMP/${String(complaintNo).padStart(3, '0')}/${year}`;
     const compNo = (isOnlineHardCopy || isDraft) ? tempCompNo : finalCompNo;
@@ -4244,6 +4327,7 @@ router.post('/', async (req, res) => {
         if (rr.length) resRegion = rr[0].Region;
       } catch (_) {}
     }
+    const professionalPlaces = await resolveProfessionalPlaceNames(b, null);
 
     const result = await query(
       `INSERT INTO tbl_NewComplaint
@@ -4338,8 +4422,8 @@ router.post('/', async (req, res) => {
         region: complainantRegion,
         compNo,
         year,
-        rStateName: b.rStateName || null,
-        rCityName: b.rCityName || null,
+        rStateName: professionalPlaces.stateName,
+        rCityName: professionalPlaces.cityName,
         rStateId: b.resStateId || null,
         rCityId: b.resCityId || null,
         rRegion: resRegion || b.resRegion || null,

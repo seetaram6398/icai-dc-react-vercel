@@ -14,7 +14,7 @@ import { regionForState } from '../utils/region';
 import './Reports.css';
 
 const CCODES = ['91', '1', '44', '61', '971', '966', '65', '977', '880', '94', '92'];
-const GOV_COMP_TYPE_LABELS = ['Central Goverment', 'State Goverment', 'Regulatory Agency'];
+const GOV_COMP_TYPE_LABELS = ['Central Goverment', 'State Goverment', 'Regulatory Authority', 'Regulatory Agency'];
 const NOT_KNOWN_SCHEDULE = 'NOT_KNOWN';
 const MAX_DOC_BYTES = 150 * 1024 * 1024;
 const SIGNATURE_MAX_MB = 5;
@@ -342,7 +342,7 @@ export default function FileComplaint({ informationMode = false }) {
     else if (k === 'pincode') v = sanitizeDigits(v, 6);
     else if (k === 'stdCode' || k === 'resStdCode') v = sanitizeDigits(v, 4);
     else if (k === 'landlineNo' || k === 'resLandlineNo') v = sanitizeDigits(v, 8);
-    else if (k === 'aadharNo') v = sanitizeAlphaNumUpper(v, 10);
+    else if (k === 'aadharNo') v = String(v || '').replace(/[^A-Za-z0-9\-\/ ]/g, '').toUpperCase().slice(0, 30);
     else if (k === 'compMembershipNo') v = sanitizeAlphaNumUpper(v, 20);
     else if (k === 'gstinNo') v = sanitizeUpper(v, 15);
     else if (k === 'transRefNo' || k === 'instrumentNo') v = sanitizeUpper(v, 30);
@@ -426,10 +426,9 @@ export default function FileComplaint({ informationMode = false }) {
     } catch (_) { setter([]); }
   }, []);
 
-  // When "Same as professional address" is checked for a member respondent,
-  // re-resolve the communication city ID from the stored city name as soon as
-  // the city list for the resolved state is available (avoids sending the city
-  // NAME into the integer resCityId column).
+  // When "Same as Correspondence Address" is checked, the professional city
+  // name is resolved from the selected communication city. Keep the numeric
+  // communication city ID in resCityId so it is never replaced by a name.
   useEffect(() => {
     if (!form.isChkSameAddress || form.resType !== 'member') return;
     const cid = String(form.resCityId || '').trim();
@@ -879,47 +878,45 @@ export default function FileComplaint({ informationMode = false }) {
     }
   };
 
-  const onSameAddress = async (e) => {
+  const onSameAddress = (e) => {
     const checked = e.target.checked;
     if (!checked) {
-      setForm((f) => ({ ...f, isChkSameAddress: false, resCommunicationAddress: '', resStateId: '', resCityId: '', resComRegion: '' }));
-      return;
-    }
-    const f = form;
-    if (f.resType === 'firm') {
-      setForm((prev) => ({
-        ...prev,
-        isChkSameAddress: true,
-        resCommunicationAddress: prev.resProfessionalAddress,
-        resStateId: prev.firmProfStateId,
-        resCityId: prev.firmProfCityId,
-        resComRegion: prev.resRegion,
+      // Correspondence address is the source of truth; unchecking only clears
+      // the values that were copied into the professional address block.
+      setForm((f) => ({
+        ...f,
+        isChkSameAddress: false,
+        resProfessionalAddress: '',
+        firmProfStateId: '',
+        firmProfCityId: '',
+        resStateName: '',
+        resCityName: '',
+        resRStateName: '',
+        resRCityName: '',
+        resRegion: '',
       }));
       return;
     }
 
-    const stateName = String(f.resRStateName || '').trim().toLowerCase();
-    const st = commStates.find((s) => String(s.label || '').trim().toLowerCase() === stateName);
-    const stid = st ? String(st.value) : String(f.resStateId || '');
+    const stateObj = commStates.find((s) => String(s.value) === String(form.resStateId));
+    const cityObj = commCities.find((c) => String(c.value) === String(form.resCityId));
+    const stateName = stateObj?.label || form.resStateName || '';
+    const cityName = cityObj?.label || form.resCityName || '';
     setForm((prev) => ({
       ...prev,
       isChkSameAddress: true,
-      resCommunicationAddress: prev.resProfessionalAddress,
-      resStateId: stid,
-      resCityId: '',
-      resComRegion: prev.resRegion,
+      // Correspondence -> professional (both member and firm respondents)
+      resProfessionalAddress: prev.resCommunicationAddress,
+      firmProfStateId: prev.resType === 'firm' ? prev.resStateId : prev.firmProfStateId,
+      firmProfCityId: prev.resType === 'firm' ? prev.resCityId : prev.firmProfCityId,
+      resRStateName: stateName,
+      resRCityName: cityName,
+      resStateName: stateName,
+      resCityName: cityName,
+      resRegion: prev.resComRegion,
     }));
-    if (!stid) return;
-    try {
-      const r = await api.get(`/masters/7?option1=${stid}`);
-      const cities = r.data || [];
-      setCommCities(cities);
-      const cityName = String(f.resRCityName || '').trim().toLowerCase();
-      const cityMatch = cities.find((c) => String(c.label || '').trim().toLowerCase() === cityName);
-      if (cityMatch) setForm((prev) => ({ ...prev, resCityId: String(cityMatch.value) }));
-    } catch (_) {
-      setCommCities([]);
-    }
+    // The professional city dropdown must offer the copied city.
+    if (form.resType === 'firm' && form.resStateId) loadCities(form.resStateId, setProfCities);
   };
 
   const onPersonAdd = () => {
@@ -1066,10 +1063,9 @@ export default function FileComplaint({ informationMode = false }) {
     if (!form.compTypeId) return 'Please select Type of Complaint';
     const ctLabel = compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
     if (!isInformant && complainantIsIcaiMember === 'yes' && isSubSO && !String(form.compMembershipNo || '').trim()) return 'Please enter Complainant Membership No';
-    // Regulator details are not required for now.
-    // if (GOV_COMP_TYPE_LABELS.includes(ctLabel)) {
-    //   if (!form.regulatorName) return 'Please enter Regulator Name';
-    // }
+    const isOrgComplainant = form.compTypeId && !/individual/i.test(ctLabel);
+    if (isOrgComplainant && !String(form.regulatorName || '').trim()) return 'Please enter Organisation / Entity Name';
+    if (isOrgComplainant && !String(form.regulatorDesignation || '').trim()) return 'Please enter Designation / Capacity';
     if (!form.name) return 'Please enter Name';
     if (!isValidName(form.name)) return 'Please enter a valid Name (letters, spaces, dots, hyphens only)';
     if (!isInformant && complainantIsIcaiMember === 'yes' && form.compMembershipNo && !/^[A-Za-z0-9-]{5,20}$/.test(String(form.compMembershipNo).trim())) {
@@ -1091,10 +1087,11 @@ export default function FileComplaint({ informationMode = false }) {
     if (!form.stateId) return 'Please select State';
     if (!form.cityId) return 'Please select City';
     if (!isValidPincode(form.pincode)) return 'Please enter valid 6-digit Pincode';
-    if (form.identityType && String(form.aadharNo || '').trim()) {
-      const identityErr = validateIdentityNumber(form.identityType, form.aadharNo);
-      if (identityErr) return identityErr;
-    }
+    if (!form.identityType) return 'Please select Identity Type';
+    if (!String(form.aadharNo || '').trim()) return 'Please enter Identity Number';
+    const identityErr = validateIdentityNumber(form.identityType, form.aadharNo);
+    if (identityErr) return identityErr;
+    if (!form.aadharPhoto) return 'Please upload Identity Proof';
     if (!isInformant && isAudioVideo === '1' && audioVideo.length === 0) {
       return 'Please upload Audio/Video Evidence or select No';
     }
@@ -1175,6 +1172,22 @@ export default function FileComplaint({ informationMode = false }) {
       const T = (v) => String(v ?? '').trim();
       const submittedAt = new Date();
       const verificationCityLabel = cities.find((c) => String(c.value) === String(form.cityId))?.label || '';
+      // RStateName / RCityName carry the respondent's professional place names;
+      // RStateID / RCityID carry the communication place IDs. Resolve the names
+      // from the selected dropdowns so a firm without "same address" still
+      // prints its professional state/city in Form I.
+      const professionalStateName = form.resType === 'firm'
+        ? (profStates.find((s) => String(s.value) === String(form.firmProfStateId))?.label
+          || commStates.find((s) => String(s.value) === String(form.firmProfStateId))?.label
+          || form.resRStateName
+          || '')
+        : (form.resRStateName || form.resStateName || '');
+      const professionalCityName = form.resType === 'firm'
+        ? (profCities.find((c) => String(c.value) === String(form.firmProfCityId))?.label
+          || commCities.find((c) => String(c.value) === String(form.firmProfCityId))?.label
+          || form.resRCityName
+          || '')
+        : (form.resRCityName || form.resCityName || '');
       const payload = {
         ...form,
         name: T(form.name), email: T(form.email),
@@ -1193,10 +1206,10 @@ export default function FileComplaint({ informationMode = false }) {
         briefAttachment: form.briefAttachment,
         particularMisconduct: T(form.briefStatement) || T(form.particularMisconduct),
         regulatorName: T(form.regulatorName), regulatorDesignation: T(form.regulatorDesignation),
-        resStateName: form.resRStateName,
-        resCityName: form.resRCityName,
-        rStateName: form.resRStateName,
-        rCityName: form.resRCityName,
+        resStateName: professionalStateName,
+        resCityName: professionalCityName,
+        rStateName: professionalStateName,
+        rCityName: professionalCityName,
         isAnswerable: form.isAnswerable === '1' || answerableMembers.length > 0 ? '1' : '0',
         documents: docs,
         isAudioVideo: isInformant ? '0' : (isAudioVideo === '1' ? '1' : '0'),
@@ -1348,40 +1361,27 @@ export default function FileComplaint({ informationMode = false }) {
                 {compTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
-            {/* Regulator details are not required for now.
-            {isGovType && (
+            {form.compTypeId && !/individual/i.test(ctLabel) && (
               <>
                 <div className="col-md-4">
-                  <label className="form-label">Regulator</label>
-                  <select
-                    className="form-select"
-                    value={form.regulatorId || ''}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      const label = regulators.find((r) => String(r.value) === String(v))?.label || '';
-                      setForm((prev) => ({ ...prev, regulatorId: v, regulatorName: prev.regulatorName || label }));
-                    }}
-                  >
-                    <option value="">--Select--</option>
-                    {regulators.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                  </select>
+                  <label className="form-label">Organisation / Entity Name<span className="req-asterisk"> *</span></label>
+                  <input className="form-control" value={form.regulatorName} onChange={set('regulatorName')} maxLength={200} />
                 </div>
                 <div className="col-md-4">
-                  <label className="form-label">Name of Regulator<span className="req-asterisk"> *</span></label>
-                  <input className="form-control" value={form.regulatorName} onChange={set('regulatorName')} />
+                  <label className="form-label">Designation / Capacity<span className="req-asterisk"> *</span></label>
+                  <input className="form-control" value={form.regulatorDesignation} onChange={set('regulatorDesignation')} maxLength={200} />
                 </div>
                 <div className="col-md-4">
-                  <label className="form-label">Designation</label>
-                  <input className="form-control" value={form.regulatorDesignation} onChange={set('regulatorDesignation')} />
-                </div>
-                <div className="col-md-4">
-                  <FileUploadInput label="Authorization Letter" hint={`${PDF_HINT}`}
+                  <FileUploadInput
+                    label="Authorization / Resolution Letter"
+                    hint={`${PDF_HINT}`}
                     accept=".pdf" sizeMB={10}
-                    current={form.regulatorAttachment} onUpload={(path) => setForm({ ...form, regulatorAttachment: path })} />
+                    current={form.regulatorAttachment}
+                    onUpload={(path) => setForm({ ...form, regulatorAttachment: path })}
+                  />
                 </div>
               </>
             )}
-            */}
             {(isInformant || isSubSO) && (
               <div className="col-12">
                 <div className="border rounded bg-light p-3">
@@ -1533,14 +1533,14 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" value={form.complainantRegion || ''} readOnly />
             </div>
             <div className="col-md-4">
-              <label className="form-label">Identity Type</label>
+              <label className="form-label">Identity Type<span className="req-asterisk"> *</span></label>
               <select className="form-select" value={form.identityType} onChange={set('identityType')}>
                 <option value="">-- Select Identity --</option>
                 {IDENTITY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
             <div className="col-md-4">
-              <label className="form-label">Identity Number</label>
+              <label className="form-label">Identity Number<span className="req-asterisk"> *</span></label>
               <input
                 className="form-control"
                 maxLength={30}
@@ -1734,7 +1734,7 @@ export default function FileComplaint({ informationMode = false }) {
 
           <div className="form-check mb-3">
             <input className="form-check-input" type="checkbox" id="sameAddr" checked={form.isChkSameAddress} onChange={onSameAddress} />
-            <label className="form-check-label" htmlFor="sameAddr">Same as Professional Address</label>
+            <label className="form-check-label" htmlFor="sameAddr">Same as Correspondence Address</label>
           </div>
 
           <div className="row g-3">

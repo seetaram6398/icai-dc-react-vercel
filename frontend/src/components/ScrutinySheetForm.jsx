@@ -114,7 +114,7 @@ function Seg({ name, value, opts, onChange }) {
 function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, message, onClear, onDownload, entityAudioOnly = false }) {
   const [printWin, setPrintWin] = useState(null);
   const popup = usePopups();
-  const d = value || EMPTY();
+  const d = { ...EMPTY(), ...(value || {}) };
   const set = (k) => (v) => onChange({ ...d, [k]: v });
 
   const onAudioUpload = async (e) => {
@@ -206,7 +206,7 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
                 <input
                   className="form-control"
                   value={d.entity || ''}
-                  onChange={set('entity')(e.target.value)}
+                  onChange={(e) => set('entity')(e.target.value)}
                   placeholder="Entity involved"
                 />
               </>
@@ -315,10 +315,13 @@ function ScrutinySheetForm({ value, onChange, complaintNo, onSave, saved, busy, 
   }
 
   const doPrint = () => {
-    if (!printWin || printWin.closed) {
-      setPrintWin(window.open('', '_blank', 'width=1000,height=800'));
+    let w = printWin;
+    if (!w || w.closed) {
+      w = window.open('', '_blank', 'width=1000,height=800');
+      setPrintWin(w);
     }
-    const w = printWin;
+    if (!w) return; // popup blocked
+    w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><title>Scrutiny Sheet</title><style>
       @page{margin:14mm}
       body{font-family:'Segoe UI',Calibri,serif;font-size:12pt;color:#000;background:#fff}
