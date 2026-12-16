@@ -3123,9 +3123,6 @@ export default function ComplaintDetail() {
   const days = daysSince(c.EntryDate);
   const ut = Number(user?.UserType);
   const isComplainantOnly = ut === 3;
-  // Only Admin (1) and DD (4) may view the complete communication/status history.
-  // Every other user sees only the entries they themselves created/performed.
-  const canViewAllHistory = ut === 1 || ut === 4;
   const perDays = c.perDetails?.PERSignDate ? daysSince(c.perDetails.PERSignDate) : null;
   const statusLabel = (name, sid) => (Number(sid) === 82 ? 'Hearing Decision' : statusText(name));
   const isComplainant = Number(c.UserID) === Number(user?.UserID);
@@ -3162,6 +3159,9 @@ export default function ComplaintDetail() {
     c.viewerIsInternal !== undefined && c.viewerIsInternal !== null
       ? !!c.viewerIsInternal
       : !([2, 3, 11].includes(ut) || isParty);
+  // Internal staff (including the SO/WO who reopens a case) must see the full
+  // status history. Only external parties get the restricted party view.
+  const canViewAllHistory = viewerIsInternal;
   const canManageComplaintActions = [1, 4, 5, 6, 7, 8, 9, 10, 12, 13].includes(Number(ut));
   // Written statements filed by the answerable members of a firm complaint.
   const writtenStatements = (c.subStatus || []).filter((s) => Number(s.StatusID) === 16);
@@ -3844,7 +3844,8 @@ export default function ComplaintDetail() {
               <DetailRow label="Complaint No" value={<span className="fw-semibold">{c.CompNo}</span>} />
               <DetailRow label="Complaint Type" value={c.CompTypeName} />
               <DetailRow label="Form Type" value={c.FormType} />
-              {c.RegulatorName ? <DetailRow label="Regulator / Authority" value={c.RegulatorName} /> : null}
+              {c.RegulatorName ? <DetailRow label="Organisation / Entity Name" value={c.RegulatorName} /> : null}
+              {c.RegulatorDesignation ? <DetailRow label="Designation / Capacity" value={c.RegulatorDesignation} /> : null}
               <DetailRow
                 label="Status"
                 value={<span className={`badge-soft ${badgeTone(c.StatusName)}`}>{statusLabel(c.StatusName, c.StatusID)}</span>}

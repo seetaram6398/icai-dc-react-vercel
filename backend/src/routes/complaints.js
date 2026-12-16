@@ -88,6 +88,22 @@ function validateSubmissionFields(b, { isDraft, isInformant, compTypeName }) {
     if (!String(b.regulatorName || '').trim()) return 'Please enter Organisation / Entity Name';
     if (!String(b.regulatorDesignation || '').trim()) return 'Please enter Designation / Capacity';
   }
+
+  // The same respondent address fields required by the form must survive a
+  // direct API submission. These values feed Form I columns 2 and 4.
+  if (!String(b.resProfessionalAddress || '').trim()) return 'Please enter Professional Address';
+  if (!String(b.resCommunicationAddress || '').trim()) return 'Please enter Communication Address';
+  if (!String(b.resStateId || '').trim()) return 'Please select Communication State';
+  if (!String(b.resCityId || '').trim()) return 'Please select Communication City';
+  const isFirm = b.isFirm === true || b.isFirm === 1 || b.isFirm === '1';
+  if (isFirm) {
+    if (!String(b.nameOfFirm || '').trim()) return 'Please enter Name of Firm';
+    if (!String(b.firmProfStateId || '').trim()) return 'Please select Professional State';
+    if (!String(b.firmProfCityId || '').trim()) return 'Please select Professional City';
+  } else {
+    if (!String(b.resName || '').trim()) return 'Please enter Respondent Name';
+    if (!String(b.resRegistrationNo || '').trim()) return 'Please enter Membership Number';
+  }
   return null;
 }
 

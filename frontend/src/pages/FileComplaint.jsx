@@ -14,12 +14,13 @@ import { regionForState } from '../utils/region';
 import './Reports.css';
 
 const CCODES = ['91', '1', '44', '61', '971', '966', '65', '977', '880', '94', '92'];
-const GOV_COMP_TYPE_LABELS = ['Central Goverment', 'State Goverment', 'Regulatory Authority', 'Regulatory Agency'];
+const GOV_COMP_TYPE_LABELS = ['Central Goverment', 'State Goverment', 'Regulatory Authority', 'Statutory Authority', 'Regulatory Agency'];
 const NOT_KNOWN_SCHEDULE = 'NOT_KNOWN';
 const MAX_DOC_BYTES = 150 * 1024 * 1024;
 const SIGNATURE_MAX_MB = 5;
 const IDENTITY_TYPES = [
   { value: 'PAN', label: 'PAN Card' },
+  { value: 'AADHAAR', label: 'Aadhaar Card' },
   { value: 'VOTER_ID', label: 'Voter ID Card' },
   { value: 'PASSPORT', label: 'Passport' },
   { value: 'DRIVING_LICENCE', label: 'Driving Licence' },
@@ -35,6 +36,9 @@ function validateIdentityNumber(type, value) {
   if (!v) return 'Please enter Identity Number';
   if (type === 'PAN') {
     return isValidPan(v) ? null : 'Please enter a valid PAN No (e.g., AAAPA1234A)';
+  }
+  if (type === 'AADHAAR') {
+    return /^\d{12}$/.test(v) ? null : 'Please enter a valid 12-digit Aadhaar No';
   }
   if (type === 'VOTER_ID') {
     return /^[A-Za-z0-9]{6,20}$/.test(v.toUpperCase()) ? null : 'Please enter a valid Voter ID No';
@@ -276,6 +280,9 @@ export default function FileComplaint({ informationMode = false }) {
   const [profStates, setProfStates] = useState([]);
   const [profCities, setProfCities] = useState([]);
   const [compTypes, setCompTypes] = useState([]);
+  // Kept from the API when editing so the organisation fields stay available
+  // even if the current user's complaint-type list does not include this type.
+  const [loadedCompTypeName, setLoadedCompTypeName] = useState('');
   const [paymentModes, setPaymentModes] = useState([]);
   const [schedules, setSchedules] = useState([]);
   const [parts, setParts] = useState([]);
@@ -426,9 +433,51 @@ export default function FileComplaint({ informationMode = false }) {
     } catch (_) { setter([]); }
   }, []);
 
-  // When "Same as Correspondence Address" is checked, the professional city
-  // name is resolved from the selected communication city. Keep the numeric
-  // communication city ID in resCityId so it is never replaced by a name.
+  // Build the professional-address values from the communication address.
+  // The city/state labels are resolved from the loaded masters so the read-only
+  // member fields and the firm dropdowns both show the selected city.
+  const professionalFromCorrespondence = (f, statesList, citiesList) => {
+    const st = statesList.find((s) => String(s.value) === String(f.resStateId));
+    const city = citiesList.find((c) => String(c.value) === String(f.resCityId));
+    const stateName = st?.label || f.resStateName || '';
+    const cityName = city?.label || f.resCityName || '';
+    return {
+      resProfessionalAddress: f.resCommunicationAddress || '',
+      firmProfStateId: f.resType === 'firm' ? (f.resStateId || '') : f.firmProfStateId,
+      firmProfCityId: f.resType === 'firm' ? (f.resCityId || '') : f.firmProfCityId,
+      resRStateName: stateName,
+      resRCityName: cityName,
+      resStateName: stateName,
+      resCityName: cityName,
+      resRegion: f.resComRegion || '',
+    };
+  };
+
+  // Keep the professional address in sync while "Same as Correspondence
+  // Address" is enabled, including when the communication address/state/city is
+  // changed after the option was selected.
+  useEffect(() => {
+    if (!form.isChkSameAddress) return;
+    const synced = professionalFromCorrespondence(form, commStates, commCities);
+    setForm((f) => {
+      if (!f.isChkSameAddress) return f;
+      const changed = Object.keys(synced).some((k) => String(f[k] ?? '') !== String(synced[k] ?? ''));
+      return changed ? { ...f, ...synced } : f;
+    });
+    // The synced values are not dependencies; only the communication source is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.isChkSameAddress, form.resCommunicationAddress, form.resStateId, form.resCityId,
+    form.resComRegion, form.resType, commStates, commCities]);
+
+  // A firm's professional city dropdown must offer the copied city.
+  useEffect(() => {
+    if (form.isChkSameAddress && form.resType === 'firm' && form.resStateId) {
+      loadCities(form.resStateId, setProfCities);
+    }
+  }, [form.isChkSameAddress, form.resType, form.resStateId, loadCities]);
+
+  // Legacy drafts may store a city name where an id is expected. Resolve it to
+  // the numeric id so the respondent city dropdown is correctly selected.
   useEffect(() => {
     if (!form.isChkSameAddress || form.resType !== 'member') return;
     const cid = String(form.resCityId || '').trim();
@@ -493,6 +542,7 @@ export default function FileComplaint({ informationMode = false }) {
         const { data: d } = await api.get(`/complaints/${editId}`);
         if (cancelled) return;
         setIsDraftComplaint(Number(d.IsTemp) === 1);
+        setLoadedCompTypeName(d.CompTypeName || '');
         if (!isInformant) setComplainantIsIcaiMember(d.CompMembershipNo ? 'yes' : 'no');
         const stateObj = states.find((s) => String(s.value) === String(d.StateID));
         const resStateObj = states.find((s) => String(s.value) === String(d.RStateID));
@@ -671,11 +721,15 @@ export default function FileComplaint({ informationMode = false }) {
     const v = e.target.value;
     const label = compTypes.find((c) => String(c.value) === String(v))?.label || '';
     const gov = GOV_COMP_TYPE_LABELS.includes(label);
+    const isOrg = !!v && !/individual/i.test(label);
+    setLoadedCompTypeName(label);
     setForm({
       ...form,
       compTypeId: v,
       taxableAmount: gov ? '0' : (form.taxableAmount === '0' ? '2950' : form.taxableAmount),
       taxRate: gov ? '0' : (form.taxRate === '0' ? '18' : form.taxRate),
+      // Do not carry organisation details into an Individual complaint.
+      ...(isOrg ? {} : { regulatorName: '', regulatorDesignation: '', regulatorAttachment: '' }),
     });
     if (v) {
       try {
@@ -881,42 +935,16 @@ export default function FileComplaint({ informationMode = false }) {
   const onSameAddress = (e) => {
     const checked = e.target.checked;
     if (!checked) {
-      // Correspondence address is the source of truth; unchecking only clears
-      // the values that were copied into the professional address block.
-      setForm((f) => ({
-        ...f,
-        isChkSameAddress: false,
-        resProfessionalAddress: '',
-        firmProfStateId: '',
-        firmProfCityId: '',
-        resStateName: '',
-        resCityName: '',
-        resRStateName: '',
-        resRCityName: '',
-        resRegion: '',
-      }));
+      // Stop syncing only. The existing professional values stay editable so a
+      // different professional address can be entered without being overwritten.
+      setForm((f) => ({ ...f, isChkSameAddress: false }));
       return;
     }
-
-    const stateObj = commStates.find((s) => String(s.value) === String(form.resStateId));
-    const cityObj = commCities.find((c) => String(c.value) === String(form.resCityId));
-    const stateName = stateObj?.label || form.resStateName || '';
-    const cityName = cityObj?.label || form.resCityName || '';
-    setForm((prev) => ({
-      ...prev,
+    setForm((f) => ({
+      ...f,
       isChkSameAddress: true,
-      // Correspondence -> professional (both member and firm respondents)
-      resProfessionalAddress: prev.resCommunicationAddress,
-      firmProfStateId: prev.resType === 'firm' ? prev.resStateId : prev.firmProfStateId,
-      firmProfCityId: prev.resType === 'firm' ? prev.resCityId : prev.firmProfCityId,
-      resRStateName: stateName,
-      resRCityName: cityName,
-      resStateName: stateName,
-      resCityName: cityName,
-      resRegion: prev.resComRegion,
+      ...professionalFromCorrespondence(f, commStates, commCities),
     }));
-    // The professional city dropdown must offer the copied city.
-    if (form.resType === 'firm' && form.resStateId) loadCities(form.resStateId, setProfCities);
   };
 
   const onPersonAdd = () => {
@@ -1061,7 +1089,7 @@ export default function FileComplaint({ informationMode = false }) {
     // Informant (information) records keep every field optional.
     if (isInformant) return null;
     if (!form.compTypeId) return 'Please select Type of Complaint';
-    const ctLabel = compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
+    const ctLabel = loadedCompTypeName || compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
     if (!isInformant && complainantIsIcaiMember === 'yes' && isSubSO && !String(form.compMembershipNo || '').trim()) return 'Please enter Complainant Membership No';
     const isOrgComplainant = form.compTypeId && !/individual/i.test(ctLabel);
     if (isOrgComplainant && !String(form.regulatorName || '').trim()) return 'Please enter Organisation / Entity Name';
@@ -1314,7 +1342,7 @@ export default function FileComplaint({ informationMode = false }) {
       ? 'Filing disciplinary complaint accompanied with investigation report by Government/its agencies'
       : 'Filing disciplinary complaint by Private Individual/Company/Firm');
 
-  const ctLabel = compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
+  const ctLabel = loadedCompTypeName || compTypes.find((c) => String(c.value) === String(form.compTypeId))?.label || '';
   const isGovType = GOV_COMP_TYPE_LABELS.includes(ctLabel);
   const vp = verificationParts(form.verificationDate);
 

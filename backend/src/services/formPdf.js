@@ -69,7 +69,7 @@ function scaleToFit(imgWidth, imgHeight, maxW, maxH) {
 async function buildComplaintPdf(id, opts) {
   const includeHistory = !!(opts && opts.includeHistory);
   const rows = await query(
-    `SELECT nc.*, sm.StatusName, ct.CompTypeName, pm.PaymentModeName,
+    `SELECT nc.*, sm.StatusName, ct.CompTypeName, ct.IsGov AS IsGovType, pm.PaymentModeName,
             u.NameOfTheUser AS ComplainantName, u.Email AS ComplainantEmail, u.Mob AS ComplainantMobile,
             u.MembershipNo AS CompMembershipNo, u.Address AS ComplainantAddress, u.Area AS ComplainantArea,
             u.Landmark AS ComplainantLandmark, u.City AS ComplainantCity, u.Pincode AS ComplainantPincode,
@@ -148,11 +148,15 @@ async function buildComplaintPdf(id, opts) {
     seen.add(rel);
     attachments.push({ rel, title });
   };
+  // The signed "charges" / particulars-of-allegations document belongs
+  // immediately after Form I. Add it before the general evidence documents so
+  // the compiled PDF follows the same order as the form itself. The file is
+  // only merged, never moved or deleted from storage.
+  addAttachment(c.BriefAttachment, 'Particulars of Allegations');
   docs.forEach((r) => {
     const docName = sanitize(r.DocumentID).trim();
     addAttachment(r.DocURL, /^na$/i.test(docName) || !docName ? 'Document/Evidence' : `Document/Evidence - ${docName}`);
   });
-  addAttachment(c.BriefAttachment, 'Particulars of Allegations');
   addAttachment(c.RegulatorAttachment, 'Authorization Letter');
   addAttachment(c.InvestigatingReport, 'Investigation Report');
   // The complainant's identity proof is embedded in the form itself; it and the
@@ -374,7 +378,9 @@ async function buildComplaintPdf(id, opts) {
   // ======================================================================
   // Form A - data preparation
   // ======================================================================
-  const isGovType = ['Central Goverment', 'State Goverment', 'Regulatory Agency'].includes(String(c.CompTypeName || '').trim());
+  // Use the master flag so every government/regulatory complaint type (including
+  // 'Regulatory Authority') is treated consistently for the fee-exempt row.
+  const isGovType = Number(c.IsGovType) === 1;
   const isIndividual = String(c.CompTypeName || '').trim().toLowerCase() === 'individual';
   const isFirm = Number(c.IsFirm) === 1;
 
@@ -633,7 +639,10 @@ async function buildComplaintPdf(id, opts) {
     const pin24 = '.'.repeat(24);
     const numDots = (n) => dotBlock(48, IC[3], `${n}. `);
     const spacer = (h) => ({ cells: [{ w: CW, h, lines: [], noBorder: true }] });
-    const respondentName = isFirm ? (sanitize(c.NameofFirm) || sanitize(c.ResName)) : sanitize(c.ResName);
+    // The respondent's firm name lives in NameofFirm (ResName holds a member's
+    // name). Older records may only have the name in ResName, so fall back to it
+    // rather than leaving column 2 blank.
+    const respondentName = sanitize(c.NameofFirm) || sanitize(c.FirmName) || sanitize(c.ResName);
     const resRegNo = [isFirm ? c.FirmNo : '', c.ResRegistrationNo].filter((v) => sanitize(v)).join(', ');
     // Column 4 is the respondent's professional address. For members the labels
     // are stored in RStateName/RCityName; RStateID/RCityID are the separate
@@ -656,7 +665,11 @@ async function buildComplaintPdf(id, opts) {
       seenAllegations.add(key);
       allegationEntries.push(value);
     };
-    if (sanitize(c.ParticularMisconduct)) addAllegation(detail(c.ParticularMisconduct));
+    // The filing form copies the allegation text into ParticularMisconduct. Older
+    // records may only have BriefStatement, so use it as a fallback without
+    // printing the same allegation twice.
+    const allegationSource = sanitize(c.ParticularMisconduct) || sanitize(c.BriefStatement);
+    if (allegationSource) addAllegation(detail(allegationSource));
     schedules.forEach((s) => {
       const parts = [
         sanitize(s.ScheduleName),
@@ -677,6 +690,15 @@ async function buildComplaintPdf(id, opts) {
     const verifPeriod = verificationMonthYear || `${'.'.repeat(24)} 20${'.'.repeat(8)}`;
     const verifPlace = infoPlace || '.'.repeat(24);
     const signatureCell = (w) => t(w, '', { align: 'r', noBorder: true });
+    // Organisation complaints must show the entity on whose behalf the
+    // complaint is filed, followed by the authorised signatory's name and
+    // designation. The signature itself stays blank.
+    const orgNameLines = !isIndividual && (sanitize(c.RegulatorName) || sanitize(c.RegulatorDesignation))
+      ? [
+          ...(sanitize(c.RegulatorName) ? ['Organisation / Entity Name', detail(c.RegulatorName)] : []),
+          ...(sanitize(c.RegulatorDesignation) ? [`Designation / Capacity: ${detail(c.RegulatorDesignation)}`] : []),
+        ]
+      : [];
     templateRows = [
       { cells: [t(CW, isInformation ? 'INFORMATION' : 'FORM I', { bold: true, align: 'c', noBorder: true })] },
       { cells: [t(CW, '[See sub-rule (1) of Rule 3]', { bold: true, size: 9, align: 'c', noBorder: true })] },
@@ -684,7 +706,7 @@ async function buildComplaintPdf(id, opts) {
         cells: [
           cbox(IC[0], '1.', { align: 'c' }),
           cbox(LABEL_W, `Name of the ${who}:(with membership number, if member of Institute of Chartered Accountants of India)`),
-          cbox(IC[3], [sanitize(c.Name) || dot216, mrn ? `(Membership No.: ${mrn})` : ''].filter(Boolean).join('\n')),
+          cbox(IC[3], [sanitize(c.Name) || dot216, mrn ? `(Membership No.: ${mrn})` : '', ...orgNameLines].filter(Boolean).join('\n')),
         ],
       },
       {
