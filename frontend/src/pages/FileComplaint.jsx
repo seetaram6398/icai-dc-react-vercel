@@ -1581,6 +1581,7 @@ export default function FileComplaint({ informationMode = false }) {
                 preview
                 type="aadhar"
                 current={form.aadharPhoto}
+                required
                 onUpload={(path) => setForm({ ...form, aadharPhoto: path })}
               />
             </div>
