@@ -433,60 +433,64 @@ export default function FileComplaint({ informationMode = false }) {
     } catch (_) { setter([]); }
   }, []);
 
-  // Build the professional-address values from the communication address.
-  // The city/state labels are resolved from the loaded masters so the read-only
-  // member fields and the firm dropdowns both show the selected city.
-  const professionalFromCorrespondence = (f, statesList, citiesList) => {
-    const st = statesList.find((s) => String(s.value) === String(f.resStateId));
-    const city = citiesList.find((c) => String(c.value) === String(f.resCityId));
-    const stateName = st?.label || f.resStateName || '';
-    const cityName = city?.label || f.resCityName || '';
+  // Build the correspondence (communication) address values from the professional
+  // address. "Same as Professional Address" copies professional -> correspondence.
+  const correspondenceFromProfessional = (f, statesList, profCitiesList, commCitiesList) => {
+    let stateId = '';
+    let cityId = '';
+    if (f.resType === 'firm') {
+      stateId = f.firmProfStateId || '';
+      cityId = f.firmProfCityId || '';
+    } else {
+      // Member professional state/city are stored as names (from lookup).
+      const st = statesList.find(
+        (s) => String(s.label || '').trim().toLowerCase() === String(f.resRStateName || f.resStateName || '').trim().toLowerCase()
+      );
+      stateId = st ? String(st.value) : (f.resStateId || '');
+      const citySource = (commCitiesList && commCitiesList.length) ? commCitiesList : (profCitiesList || []);
+      const city = citySource.find(
+        (c) => String(c.label || '').trim().toLowerCase() === String(f.resRCityName || f.resCityName || '').trim().toLowerCase()
+      );
+      cityId = city ? String(city.value) : (f.resCityId || '');
+    }
     return {
-      resProfessionalAddress: f.resCommunicationAddress || '',
-      firmProfStateId: f.resType === 'firm' ? (f.resStateId || '') : f.firmProfStateId,
-      firmProfCityId: f.resType === 'firm' ? (f.resCityId || '') : f.firmProfCityId,
-      resRStateName: stateName,
-      resRCityName: cityName,
-      resStateName: stateName,
-      resCityName: cityName,
-      resRegion: f.resComRegion || '',
+      resCommunicationAddress: f.resProfessionalAddress || '',
+      resStateId: stateId,
+      resCityId: cityId,
+      resComRegion: f.resRegion || '',
     };
   };
 
-  // Keep the professional address in sync while "Same as Correspondence
-  // Address" is enabled, including when the communication address/state/city is
+  // Keep the communication (correspondence) address in sync while "Same as
+  // Professional Address" is enabled, including when the professional address is
   // changed after the option was selected.
   useEffect(() => {
     if (!form.isChkSameAddress) return;
-    const synced = professionalFromCorrespondence(form, commStates, commCities);
+    const synced = correspondenceFromProfessional(form, commStates, profCities, commCities);
     setForm((f) => {
       if (!f.isChkSameAddress) return f;
       const changed = Object.keys(synced).some((k) => String(f[k] ?? '') !== String(synced[k] ?? ''));
       return changed ? { ...f, ...synced } : f;
     });
-    // The synced values are not dependencies; only the communication source is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.isChkSameAddress, form.resCommunicationAddress, form.resStateId, form.resCityId,
-    form.resComRegion, form.resType, commStates, commCities]);
+  }, [form.isChkSameAddress, form.resProfessionalAddress, form.firmProfStateId, form.firmProfCityId,
+    form.resRStateName, form.resRCityName, form.resRegion, form.resType, commStates, profCities, commCities]);
 
-  // A firm's professional city dropdown must offer the copied city.
+  // When "Same as Professional Address" is checked, ensure communication city
+  // options are loaded for the copied state so the city dropdown can resolve.
   useEffect(() => {
-    if (form.isChkSameAddress && form.resType === 'firm' && form.resStateId) {
-      loadCities(form.resStateId, setProfCities);
+    if (!form.isChkSameAddress) return;
+    let stateId = '';
+    if (form.resType === 'firm') {
+      stateId = form.firmProfStateId;
+    } else {
+      const st = commStates.find(
+        (s) => String(s.label || '').trim().toLowerCase() === String(form.resRStateName || form.resStateName || '').trim().toLowerCase()
+      );
+      stateId = st ? String(st.value) : form.resStateId;
     }
-  }, [form.isChkSameAddress, form.resType, form.resStateId, loadCities]);
-
-  // Legacy drafts may store a city name where an id is expected. Resolve it to
-  // the numeric id so the respondent city dropdown is correctly selected.
-  useEffect(() => {
-    if (!form.isChkSameAddress || form.resType !== 'member') return;
-    const cid = String(form.resCityId || '').trim();
-    if (/^\d+$/.test(cid)) return;
-    const name = String(form.resRCityName || '').trim().toLowerCase();
-    if (!name || !commCities.length) return;
-    const match = commCities.find((c) => String(c.label || '').trim().toLowerCase() === name);
-    if (match) setForm((f) => ({ ...f, resCityId: String(match.value) }));
-  }, [commCities, form.isChkSameAddress, form.resType, form.resCityId, form.resRCityName]);
+    if (stateId) loadCities(stateId, setCommCities);
+  }, [form.isChkSameAddress, form.resType, form.firmProfStateId, form.resRStateName, form.resStateName, commStates, loadCities]);
 
   // Verification place is taken from the complainant's selected professional city.
   // Sub SO (offline submission) can enter/edit verification details manually.
@@ -935,15 +939,14 @@ export default function FileComplaint({ informationMode = false }) {
   const onSameAddress = (e) => {
     const checked = e.target.checked;
     if (!checked) {
-      // Stop syncing only. The existing professional values stay editable so a
-      // different professional address can be entered without being overwritten.
+      // Stop syncing only. Keep copied communication values as-is for manual edit.
       setForm((f) => ({ ...f, isChkSameAddress: false }));
       return;
     }
     setForm((f) => ({
       ...f,
       isChkSameAddress: true,
-      ...professionalFromCorrespondence(f, commStates, commCities),
+      ...correspondenceFromProfessional(f, commStates, profCities, commCities),
     }));
   };
 
@@ -1754,7 +1757,7 @@ export default function FileComplaint({ informationMode = false }) {
 
           <div className="form-check mb-3">
             <input className="form-check-input" type="checkbox" id="sameAddr" checked={form.isChkSameAddress} onChange={onSameAddress} />
-            <label className="form-check-label" htmlFor="sameAddr">Same as Correspondence Address</label>
+            <label className="form-check-label" htmlFor="sameAddr">Same as Professional Address</label>
           </div>
 
           <div className="row g-3">
