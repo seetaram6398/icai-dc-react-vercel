@@ -436,17 +436,16 @@ export default function FileComplaint({ informationMode = false }) {
   // Build the correspondence (communication) address values from the professional
   // address. "Same as Professional Address" copies professional -> correspondence.
   const correspondenceFromProfessional = (f, statesList, profCitiesList, commCitiesList) => {
-    let stateId = '';
-    let cityId = '';
-    if (f.resType === 'firm') {
-      stateId = f.firmProfStateId || '';
-      cityId = f.firmProfCityId || '';
-    } else {
-      // Member professional state/city are stored as names (from lookup).
+    let stateId = f.firmProfStateId || '';
+    let cityId = f.firmProfCityId || '';
+    // Fallback for legacy/member records where professional place is stored as names only.
+    if (!stateId) {
       const st = statesList.find(
         (s) => String(s.label || '').trim().toLowerCase() === String(f.resRStateName || f.resStateName || '').trim().toLowerCase()
       );
       stateId = st ? String(st.value) : (f.resStateId || '');
+    }
+    if (!cityId) {
       const citySource = (commCitiesList && commCitiesList.length) ? commCitiesList : (profCitiesList || []);
       const city = citySource.find(
         (c) => String(c.label || '').trim().toLowerCase() === String(f.resRCityName || f.resCityName || '').trim().toLowerCase()
@@ -686,7 +685,43 @@ export default function FileComplaint({ informationMode = false }) {
         resolveScheduleLabels(scheds);
         if (d.StateID) loadCities(d.StateID, setCities);
         if (d.RStateID) loadCities(d.RStateID, setCommCities);
-        if (d.FirmProfStateID) loadCities(d.FirmProfStateID, setProfCities);
+        // Load professional-state cities for the respondent (firm or member).
+        if (Number(d.IsFirm) === 1) {
+          if (d.FirmProfStateID) loadCities(d.FirmProfStateID, setProfCities);
+        } else {
+          // For member records, professional state/city may be stored as names (lookup).
+          // Resolve to IDs so the professional dropdowns preselect on edit.
+          const stName = String(d.RStateName || '').trim().toLowerCase();
+          const ctName = String(d.RCityName || d.RCityname || '').trim().toLowerCase();
+          if (stName) {
+            try {
+              let stateList = states;
+              if (!stateList || !stateList.length) {
+                const sr = await api.get('/masters/6?option1=2');
+                stateList = sr.data || [];
+              }
+              const stMatch = stateList.find((s) => String(s.label || '').trim().toLowerCase() === stName);
+              if (stMatch) {
+                const stId = String(stMatch.value);
+                let ctId = '';
+                try {
+                  const cr = await api.get(`/masters/7?option1=${stId}`);
+                  const clist = cr.data || [];
+                  setProfCities(clist);
+                  const cm = clist.find((c) => String(c.label || '').trim().toLowerCase() === ctName);
+                  if (cm) ctId = String(cm.value);
+                } catch (_) {}
+                setForm((f) => ({ ...f, firmProfStateId: stId, firmProfCityId: ctId || f.firmProfCityId }));
+              } else if (d.RStateID) {
+                loadCities(d.RStateID, setProfCities);
+                setForm((f) => ({ ...f, firmProfStateId: String(d.RStateID), firmProfCityId: d.RCityID != null ? String(d.RCityID) : f.firmProfCityId }));
+              }
+            } catch (_) {}
+          } else if (d.RStateID) {
+            loadCities(d.RStateID, setProfCities);
+            setForm((f) => ({ ...f, firmProfStateId: String(d.RStateID), firmProfCityId: d.RCityID != null ? String(d.RCityID) : f.firmProfCityId }));
+          }
+        }
         if (d.CompType) {
           api.get(`/masters/33?option1=${d.CompType}`).then((r) => setRegulators(r.data)).catch(() => {});
         }
@@ -713,12 +748,35 @@ export default function FileComplaint({ informationMode = false }) {
     loadCities(v, setCommCities);
   };
 
-  // Firm Professional State -> firmProfStateId / firmProfCityId and auto Professional Region
+  // Professional State -> firmProfStateId / firmProfCityId and auto Professional Region
+  // (shared by Firm and Member respondent professional address)
   const onProfStateChange = (e) => {
     const v = e.target.value;
     const st = profStates.find((s) => String(s.value) === String(v));
-    setForm({ ...form, firmProfStateId: v, firmProfCityId: '', resRegion: regionForState(st?.label, st?.Region || st?.region) });
+    const stateName = st?.label || '';
+    setForm({
+      ...form,
+      firmProfStateId: v,
+      firmProfCityId: '',
+      resRegion: regionForState(st?.label, st?.Region || st?.region),
+      resRStateName: stateName,
+      resRCityName: '',
+      resStateName: stateName,
+      resCityName: '',
+    });
     loadCities(v, setProfCities);
+  };
+
+  const onProfCityChange = (e) => {
+    const v = e.target.value;
+    const ct = profCities.find((c) => String(c.value) === String(v));
+    const cityName = ct?.label || '';
+    setForm((f) => ({
+      ...f,
+      firmProfCityId: v,
+      resRCityName: cityName,
+      resCityName: cityName,
+    }));
   };
 
   const onCompTypeChange = async (e) => {
@@ -835,7 +893,21 @@ export default function FileComplaint({ informationMode = false }) {
       } catch (_) { popup.warning('Invalid CAPTCHA'); loadCaptcha(); return; }
       try {
         const { data } = await api.post('/auth/member-lookup', { membershipNo: memberRegNo });
-        const st = commStates.find((s) => s.label?.toLowerCase() === (data.professionalState || '').toLowerCase());
+        const st = (profStates.length ? profStates : commStates).find(
+          (s) => String(s.label || '').trim().toLowerCase() === String(data.professionalState || '').trim().toLowerCase()
+        );
+        let profCityId = '';
+        if (st) {
+          try {
+            const cr = await api.get(`/masters/7?option1=${st.value}`);
+            const clist = cr.data || [];
+            setProfCities(clist);
+            const cm = clist.find(
+              (c) => String(c.label || '').trim().toLowerCase() === String(data.city || '').trim().toLowerCase()
+            );
+            if (cm) profCityId = String(cm.value);
+          } catch (_) {}
+        }
         setForm((f) => ({
           ...f,
           resRegistrationNo: memberRegNo,
@@ -845,7 +917,11 @@ export default function FileComplaint({ informationMode = false }) {
           resProfessionalAddress: data.professionalAddress || '',
           resRStateName: data.professionalState || '',
           resRCityName: data.city || '',
-          resRegion: regionForState(st?.label, st?.Region), 
+          resStateName: data.professionalState || '',
+          resCityName: data.city || '',
+          firmProfStateId: st ? String(st.value) : '',
+          firmProfCityId: profCityId,
+          resRegion: regionForState(st?.label || data.professionalState, st?.Region || st?.region),
         }));
         loadCaptcha();
       } catch (ex) {
@@ -1148,6 +1224,8 @@ export default function FileComplaint({ informationMode = false }) {
       if (form.resStdCode && !isValidStdCode(form.resStdCode)) return 'Please enter a valid STD Code (2-4 digits)';
       if (form.resLandlineNo && !isValidLandline(form.resLandlineNo)) return 'Please enter a valid Landline No (6-8 digits)';
       if (!form.resProfessionalAddress) return 'Please enter Professional Address';
+      if (!form.firmProfStateId) return 'Please select Professional State';
+      if (!form.firmProfCityId) return 'Please select Professional City';
       if (!form.resCommunicationAddress) return 'Please enter Communication Address';
       if (!form.resStateId) return 'Please select Communication State';
       if (!form.resCityId) return 'Please select Communication City';
@@ -1716,43 +1794,24 @@ export default function FileComplaint({ informationMode = false }) {
               <input className="form-control" value={form.resProfessionalAddress} onChange={set('resProfessionalAddress')} />
             </div>
 
-            {form.resType === 'firm' ? (
-              <>
-                <div className="col-md-2">
-                  <label className="form-label">Professional State<span className="req-asterisk"> *</span></label>
-                  <select className="form-select" value={form.firmProfStateId} onChange={onProfStateChange}>
-                    <option value="">--Select--</option>
-                    {profStates.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                  </select>
-                </div>
-                <div className="col-md-2">
-                  <label className="form-label">Professional City<span className="req-asterisk"> *</span></label>
-                  <select className="form-select" value={form.firmProfCityId} onChange={set('firmProfCityId')} disabled={!form.firmProfStateId}>
-                    <option value="">--Select--</option>
-                    {profCities.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                  </select>
-                </div>
-                <div className="col-md-2">
-                  <label className="form-label">Professional Region<span className="req-asterisk"> *</span></label>
-                  <input className="form-control" value={form.resRegion || ''} readOnly />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="col-md-2">
-                  <label className="form-label">Professional State<span className="req-asterisk"> *</span></label>
-                  <input className="form-control" value={form.resRStateName || ''} readOnly />
-                </div>
-                <div className="col-md-2">
-                  <label className="form-label">Professional City<span className="req-asterisk"> *</span></label>
-                  <input className="form-control" value={form.resRCityName || ''} readOnly />
-                </div>
-                <div className="col-md-2">
-                  <label className="form-label">Professional Region<span className="req-asterisk"> *</span></label>
-                  <input className="form-control" value={form.resRegion || ''} readOnly />
-                </div>
-              </>
-            )}
+            <div className="col-md-2">
+              <label className="form-label">Professional State<span className="req-asterisk"> *</span></label>
+              <select className="form-select" value={form.firmProfStateId} onChange={onProfStateChange}>
+                <option value="">--Select--</option>
+                {profStates.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </div>
+            <div className="col-md-2">
+              <label className="form-label">Professional City<span className="req-asterisk"> *</span></label>
+              <select className="form-select" value={form.firmProfCityId} onChange={onProfCityChange} disabled={!form.firmProfStateId}>
+                <option value="">--Select--</option>
+                {profCities.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </div>
+            <div className="col-md-2">
+              <label className="form-label">Professional Region<span className="req-asterisk"> *</span></label>
+              <input className="form-control" value={form.resRegion || ''} readOnly />
+            </div>
           </div>
 
           <div className="form-check mb-3">
