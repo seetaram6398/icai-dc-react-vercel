@@ -105,6 +105,16 @@ function filterHistoryForParty(history, user, role) {
       if (role === 'thirdparty' && statusId === 59) return false;
       return true;
     }
+    // Receiving the signed hard copy assigns the final complaint number and
+    // moves the case to scrutiny. The complainant must see this event in their
+    // status history even though it is recorded by the SO.
+    if (
+      role === 'complainant' &&
+      statusId === 2 &&
+      /hard\s+copy\s+received/i.test(String(row.Remarks || ''))
+    ) {
+      return true;
+    }
     if (!allowed.includes(statusId)) return false;
     // The additional-document request (status 51) is only shown to the parties
     // it was actually raised against. A legacy request carries no party list and

@@ -2659,8 +2659,13 @@ router.post('/:id/hard-copy', async (req, res) => {
     );
     await executeNonQuery(
       `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
-       VALUES (@id, 2, @userId, @userToId, GETDATE(), 'Hard copy received; final complaint number generated')`,
-      { id, userId: req.user.UserID, userToId: fixedSO }
+       VALUES (@id, 2, @userId, @userToId, GETDATE(), @remarks)`,
+      {
+        id,
+        userId: req.user.UserID,
+        userToId: fixedSO,
+        remarks: `Hard copy received; final complaint number ${finalCompNo} generated`,
+      }
     );
     let mailed = false;
     try {
