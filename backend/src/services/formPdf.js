@@ -689,7 +689,7 @@ async function buildComplaintPdf(id, opts) {
     const verifDay = verificationDay || '.'.repeat(24);
     const verifPeriod = verificationMonthYear || `${'.'.repeat(24)} 20${'.'.repeat(8)}`;
     const verifPlace = infoPlace || '.'.repeat(24);
-    const signatureCell = (w) => t(w, 'Signature', { align: 'r', noBorder: true });
+    const signatureCell = (w) => t(w, '\n\n\n\nSignature', { align: 'r', noBorder: true });
     // Organisation complaints must show the entity on whose behalf the
     // complaint is filed, followed by the authorised signatory's name and
     // designation. The signature itself stays blank.
