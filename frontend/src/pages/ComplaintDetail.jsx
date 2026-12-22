@@ -2583,9 +2583,24 @@ export default function ComplaintDetail() {
       });
       setSoSimilarCandidates(filtered);
       setSoHasPreviousComplaints(filtered.length > 0);
-      const linked = filtered.filter((x) => Number(x.IsLinked) === 1).map((x) => Number(x.CompID));
+      // A link created earlier (even on a previous visit or from the other side)
+      // must stay visible so the SO can see the marked complaint and choose the
+      // clubbing / closure recommendation without re-marking it.
+      const linkedFromDetail = (c?.similarCases || []).map((sc) => Number(sc.SimilarCompID));
+      const linked = filtered
+        .filter((x) => Number(x.IsLinked) === 1 || linkedFromDetail.includes(Number(x.CompID)))
+        .map((x) => Number(x.CompID));
       setSoSimilarLinked(linked);
       setSoPrimarySimilar(linked.length ? String(linked[0]) : '');
+      setSoSelectedPreviousComp((prev) => {
+        if (linked.length) return String(linked[0]);
+        return filtered.some((x) => String(x.CompID) === String(prev)) ? prev : '';
+      });
+      setSoMarkedSimilarFlag((prev) => linked.length > 0 || prev);
+      if (linked.length) {
+        setSoMarkSimilar('');
+        setSoAction('');
+      }
     } catch {
       setSoSimilarCandidates([]);
       setSoHasPreviousComplaints(null);
@@ -3080,17 +3095,14 @@ export default function ComplaintDetail() {
     }
   };
 
+  // Load similar complaints for every SO-facing scrutiny / rectification stage.
+  // This must not depend on the scrutiny sheet being saved or on who last acted,
+  // otherwise the "Mark Similar" candidates and the clubbing / closure options
+  // stay hidden even when similar cases exist.
   useEffect(() => {
     if (!c) return;
-    const userType = Number(user?.UserType);
-    if (userType !== 5) return;
-    const latest = (c.statusHistory || [])[0] || null;
-    const actedAtCurrent =
-      !!latest &&
-      Number(latest.StatusID) === Number(c.StatusID) &&
-      Number(latest.UserID) === Number(user?.UserID);
-    const sheetSaved = !!(c.ScrutinySheet && c.ScrutinySheet.trim());
-    if (!actedAtCurrent && sheetSaved && [2, 4].includes(Number(c.StatusID))) {
+    if (Number(user?.UserType) !== 5) return;
+    if ([2, 4].includes(Number(c.StatusID))) {
       loadSimilarCandidates();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3241,9 +3253,13 @@ export default function ComplaintDetail() {
   // An "action taken" window is valid only until the current user has actually
   // acted at the current status level. After that it stays hidden until the case
   // advances to the next reply stage. The newest history row decides who "acted".
+  // "Marked as similar" is only an intermediate linking step - the SO still has
+  // to choose the clubbing / closure recommendation at this stage.
   const latestHistory = (c.statusHistory || [])[0] || null;
+  const isSimilarLinkStep =
+    latestHistory && String(latestHistory.CommonField || '').toUpperCase() === 'MARKED_SIMILAR';
   const iActedAtCurrent =
-    !!latestHistory &&
+    !!latestHistory && !isSimilarLinkStep &&
     Number(latestHistory.StatusID) === Number(c.StatusID) &&
     Number(latestHistory.UserID) === Number(user?.UserID);
 
@@ -4482,6 +4498,9 @@ export default function ComplaintDetail() {
                                  <label className="radio-card-label d-block" htmlFor={`prevComp${cand.CompID}`}>
                                    <strong>{cand.CompNo}</strong> - {cand.ResName || '—'}{' '}
                                    <span className={`badge-soft ${badgeTone(cand.StatusName)}`}>{cand.StatusName || '—'}</span>{' '}
+                                   {soSimilarLinked.includes(Number(cand.CompID)) && (
+                                     <span className="badge-soft badge-soft-primary">Marked similar</span>
+                                   )}{' '}
                                    <span className="text-muted">filed {cand.EntryDate ? fmtDate(cand.EntryDate) : '—'}</span>
                                  </label>
                                   <button
@@ -4501,7 +4520,7 @@ export default function ComplaintDetail() {
                              onClick={() => {
                                setSoSimilarLinked([Number(soSelectedPreviousComp)]);
                                setSoPrimarySimilar(String(soSelectedPreviousComp));
-                               setSoAction('similar');
+                               setSoAction('');
                                setSoMarkedSimilarFlag(true);
                              }}
                            >

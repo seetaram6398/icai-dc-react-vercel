@@ -1699,7 +1699,9 @@ router.get('/:id/similar-candidates', async (req, res) => {
               CASE WHEN sc.CompID IS NOT NULL THEN 1 ELSE 0 END AS IsLinked
        FROM tbl_NewComplaint nc
        LEFT JOIN tbl_StatusMaster sm ON nc.StatusID = sm.StatusID
-       LEFT JOIN tbl_SimilarCase sc ON sc.CompID=@id AND sc.SCompID=nc.CompID
+       LEFT JOIN tbl_SimilarCase sc
+         ON (sc.CompID=@id AND sc.SCompID=nc.CompID)
+         OR (sc.CompID=nc.CompID AND sc.SCompID=@id)
         WHERE (nc.IsTemp IS NULL OR nc.IsTemp=0)
           AND ISNULL(nc.IsInformant, 0) = ${infoRecord ? 1 : 0}
           AND nc.CompID <> @id
@@ -1789,6 +1791,9 @@ router.put('/:id/similar', async (req, res) => {
         const userToId = prevAssignee.length ? Number(prevAssignee[0].UserToID) : null;
         const remarks = `Marked as similar to ${primaryRow[0].CompNo}; moved to the same stage (status ${prevStatus}).`;
 
+        // Flag this status row as an intermediate "mark as similar" step so the
+        // SO's action panel stays open for the clubbing / closure recommendation.
+        const similarMarker = [2, 4].includes(prevStatus) ? 'MARKED_SIMILAR' : null;
         const latestRow = await query(
           'SELECT TOP 1 CompStatusID, StatusID FROM tbl_ComplaintStatus WHERE CompaintID=@id ORDER BY CompStatusID DESC',
           { id }
@@ -1796,16 +1801,19 @@ router.put('/:id/similar', async (req, res) => {
         const alreadyParked = latestRow.length && Number(latestRow[0].StatusID) === prevStatus;
         if (alreadyParked) {
           await executeNonQuery(
-            'UPDATE tbl_ComplaintStatus SET UserToID=@userToId, Remarks=@remarks WHERE CompStatusID=@csid',
-            { userToId, remarks, csid: Number(latestRow[0].CompStatusID) }
+            `UPDATE tbl_ComplaintStatus
+                SET UserToID=@userToId, Remarks=@remarks,
+                    CommonField=COALESCE(@similarMarker, CommonField)
+              WHERE CompStatusID=@csid`,
+            { userToId, remarks, similarMarker, csid: Number(latestRow[0].CompStatusID) }
           );
         } else {
           await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=@s WHERE CompID=@id', { s: prevStatus, id });
           await executeNonQuery(
             `INSERT INTO tbl_ComplaintStatus
-               (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
-             VALUES (@id, @s, @userId, @userToId, GETDATE(), @remarks)`,
-            { id, s: prevStatus, userId, userToId, remarks }
+               (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks, CommonField)
+             VALUES (@id, @s, @userId, @userToId, GETDATE(), @remarks, @similarMarker)`,
+            { id, s: prevStatus, userId, userToId, remarks, similarMarker }
           );
         }
       }
