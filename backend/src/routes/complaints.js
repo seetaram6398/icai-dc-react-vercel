@@ -228,6 +228,9 @@ async function saveComplaintDefects({ compId, compStatusId, defects, userId }) {
 //   69 - Recommendation to Committee from DD, 123 - Clubbing Case Communicated,
 //   13 - Closure communicated, 14 - Closed, 130 - Withdrawal permitted.
 const CLUBBED_OR_CLOSED_STATUSES = [13, 14, 66, 68, 69, 123, 130];
+// Statuses where a complaint is already in a clubbing / closure / withdrawal
+// decision and therefore cannot take any further complaint on board.
+const CLUBBING_BLOCKED_STATUSES = [...CLUBBED_OR_CLOSED_STATUSES, 125, 126, 127, 128, 129];
 const INFORMATION_ROLES = [15, 16];
 const INFORMATION_SUBMITTED_STATUS = 135;
 const INFORMATION_UNDER_SCRUTINY_STATUS = 136;
@@ -1696,7 +1699,9 @@ router.get('/:id/similar-candidates', async (req, res) => {
       `SELECT nc.CompID, nc.CompNo, nc.ResName, nc.EntryDate, nc.StatusID, sm.StatusName,
               nc.IsStay, nc.ClubbedWithCompID,
               CAST(DATEDIFF(day, nc.EntryDate, GETDATE()) AS int) AS DaysSinceEntry,
-              CASE WHEN sc.CompID IS NOT NULL THEN 1 ELSE 0 END AS IsLinked
+              CASE WHEN sc.CompID IS NOT NULL THEN 1 ELSE 0 END AS IsLinked,
+              (SELECT COUNT(*) FROM tbl_NewComplaint x
+                WHERE x.ClubbedWithCompID=nc.CompID AND (x.IsTemp IS NULL OR x.IsTemp=0)) AS ClubbedAgainstCount
        FROM tbl_NewComplaint nc
        LEFT JOIN tbl_StatusMaster sm ON nc.StatusID = sm.StatusID
        LEFT JOIN tbl_SimilarCase sc
@@ -1707,7 +1712,9 @@ router.get('/:id/similar-candidates', async (req, res) => {
           AND nc.CompID <> @id
          AND (nc.EntryDate < @entryDate OR (nc.EntryDate = @entryDate AND nc.CompID < @id))
          AND nc.ClubbedWithCompID IS NULL
-         AND nc.StatusID NOT IN (13,14,66,68,69,123,130)
+         AND nc.StatusID NOT IN (${CLUBBING_BLOCKED_STATUSES.join(',')})
+         AND NOT EXISTS (SELECT 1 FROM tbl_NewComplaint x
+                          WHERE x.ClubbedWithCompID=nc.CompID AND (x.IsTemp IS NULL OR x.IsTemp=0))
          AND (
            (@regNo <> '' AND nc.ResRegistrationNo = @regNo)
            OR (@nature <> '' AND nc.NatureOfAllegation = @nature)
@@ -1750,7 +1757,7 @@ router.put('/:id/similar', async (req, res) => {
       return res.status(400).json({ error: 'A complaint cannot be marked similar to itself' });
     }
     const selfRow = await query('SELECT CompNo, ClubbedWithCompID, StatusID FROM tbl_NewComplaint WHERE CompID=@id AND ISNULL(IsInformant, 0) = 0', { id });
-    if (selfRow.length && (selfRow[0].ClubbedWithCompID || [13,14,66,68,69,123,130].includes(Number(selfRow[0].StatusID)))) {
+    if (selfRow.length && (selfRow[0].ClubbedWithCompID || CLUBBING_BLOCKED_STATUSES.includes(Number(selfRow[0].StatusID)))) {
       return res.status(400).json({ error: 'This complaint cannot be marked similar as it is already clubbed/closed' });
     }
 
@@ -1758,7 +1765,11 @@ router.put('/:id/similar', async (req, res) => {
     const targetParams = {};
     list.forEach((c, i) => { targetParams[`c${i}`] = c; });
     const found = await query(
-      `SELECT COUNT(*) AS cnt FROM tbl_NewComplaint WHERE CompID IN (${placeholders}) AND ISNULL(IsInformant, 0) = 0 AND ClubbedWithCompID IS NULL AND StatusID NOT IN (13,14,66,68,69,123,130)`,
+      `SELECT COUNT(*) AS cnt FROM tbl_NewComplaint
+        WHERE CompID IN (${placeholders}) AND ISNULL(IsInformant, 0) = 0
+          AND ClubbedWithCompID IS NULL AND StatusID NOT IN (${CLUBBING_BLOCKED_STATUSES.join(',')})
+          AND NOT EXISTS (SELECT 1 FROM tbl_NewComplaint x
+                           WHERE x.ClubbedWithCompID = tbl_NewComplaint.CompID AND (x.IsTemp IS NULL OR x.IsTemp=0))`,
       targetParams
     );
     if (Number(found[0].cnt) !== list.length) {
@@ -3803,12 +3814,11 @@ router.post('/:id/status', async (req, res) => {
     }
 
     // Rule 5(4): link / unlink the previous complaint the Director is acting on.
+    // A complaint that is already clubbed or in closure cannot take another
+    // complaint on board - in either direction, including Rule 5(4)(c) closure.
     if (clubbedWithCompId !== undefined) {
       const linkId = clubbedWithCompId === null || clubbedWithCompId === '' ? null : Number(clubbedWithCompId);
       if (linkId !== null) {
-        // A complaint that is already clubbed or closed cannot take a new
-        // complaint on board - the new complaint has to be dealt with on its
-        // own merits.
         if (linkId === Number(id)) {
           return res.status(400).json({ error: 'A complaint cannot be clubbed with itself' });
         }
@@ -3819,13 +3829,24 @@ router.post('/:id/status', async (req, res) => {
         const selfLinked = self[0].ClubbedWithCompID ? Number(self[0].ClubbedWithCompID) : null;
         if (selfLinked && selfLinked !== linkId) {
           return res.status(400).json({
-            error: `Complaint ${self[0].CompNo || id} is already clubbed with another complaint. A new complaint cannot be clubbed with it.`,
+            error: `Complaint ${self[0].CompNo || id} is already clubbed with another complaint. No other complaint can be clubbed or closed with it.`,
           });
         }
-        if (!selfLinked && CLUBBED_OR_CLOSED_STATUSES.includes(Number(self[0].StatusID))) {
+        if (!selfLinked && CLUBBING_BLOCKED_STATUSES.includes(Number(self[0].StatusID))) {
           return res.status(400).json({
-            error: `Complaint ${self[0].CompNo || id} is already clubbed/closed. A new complaint cannot be clubbed with it.`,
+            error: `Complaint ${self[0].CompNo || id} is already clubbed/closed. No other complaint can be clubbed or closed with it.`,
           });
+        }
+        if (selfLinked !== linkId) {
+          const selfClubbedAgainst = await query(
+            'SELECT TOP 1 CompNo FROM tbl_NewComplaint WHERE ClubbedWithCompID=@id AND CompID<>@id AND (IsTemp IS NULL OR IsTemp=0)',
+            { id }
+          );
+          if (selfClubbedAgainst.length) {
+            return res.status(400).json({
+              error: `Complaint ${self[0].CompNo || id} is already clubbed with ${selfClubbedAgainst[0].CompNo}. No other complaint can be clubbed or closed with it.`,
+            });
+          }
         }
         const target = await query('SELECT CompNo, IsInformant, StatusID, ClubbedWithCompID FROM tbl_NewComplaint WHERE CompID=@t', { t: linkId });
         if (!target.length) {
@@ -3836,17 +3857,21 @@ router.post('/:id/status', async (req, res) => {
         }
         if (target[0].ClubbedWithCompID) {
           return res.status(400).json({
-            error: `Complaint ${target[0].CompNo} is already clubbed with another complaint. A new complaint cannot be clubbed with it.`,
+            error: `Complaint ${target[0].CompNo} is already clubbed with another complaint. No other complaint can be clubbed or closed with it.`,
           });
         }
-        // Rule 5(4)(c) - orders have already been passed on the previous
-        // complaint, so the new complaint is taken up for closure before the
-        // Board of Discipline. Every other case needs a complaint that is
-        // still open.
-        const isClosure = String(clubRule || '').toLowerCase() === 'c';
-        if (!isClosure && CLUBBED_OR_CLOSED_STATUSES.includes(Number(target[0].StatusID))) {
+        const targetClubbedAgainst = await query(
+          'SELECT TOP 1 CompNo FROM tbl_NewComplaint WHERE ClubbedWithCompID=@t AND CompID<>@id AND (IsTemp IS NULL OR IsTemp=0)',
+          { t: linkId, id }
+        );
+        if (targetClubbedAgainst.length) {
           return res.status(400).json({
-            error: `Complaint ${target[0].CompNo} is already clubbed/closed. A new complaint cannot be clubbed with it.`,
+            error: `Complaint ${target[0].CompNo} is already clubbed with ${targetClubbedAgainst[0].CompNo}. No other complaint can be clubbed or closed with it.`,
+          });
+        }
+        if (CLUBBING_BLOCKED_STATUSES.includes(Number(target[0].StatusID))) {
+          return res.status(400).json({
+            error: `Complaint ${target[0].CompNo} is already clubbed/closed. No other complaint can be clubbed or closed with it.`,
           });
         }
       }

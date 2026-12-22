@@ -2577,8 +2577,9 @@ export default function ComplaintDetail() {
       const res = await api.get(`/complaints/${id}/similar-candidates`);
       const filtered = (res.data || []).filter((x) => {
         const status = Number(x.StatusID);
-        if ([13, 14, 66, 68, 69, 123, 130].includes(status)) return false;
+        if ([13, 14, 66, 68, 69, 123, 125, 126, 127, 128, 129, 130].includes(status)) return false;
         if (x.ClubbedWithCompID) return false;
+        if (Number(x.ClubbedAgainstCount) > 0) return false;
         return true;
       });
       setSoSimilarCandidates(filtered);
