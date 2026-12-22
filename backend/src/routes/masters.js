@@ -1,8 +1,24 @@
 const express = require('express');
 const { query } = require('../config/db');
 const { authMiddleware } = require('../services/auth');
+const { resolvePlace } = require('../services/placeResolver');
 
 const router = express.Router();
+
+/**
+ * POST /api/masters/resolve-place
+ * Resolve a state/city name pair (e.g. from the ICAI member lookup) to master
+ * IDs, activating or adding the city when it is not in the active dropdown.
+ */
+router.post('/resolve-place', authMiddleware, async (req, res) => {
+  try {
+    const place = await resolvePlace(req.body?.stateName, req.body?.cityName);
+    res.json(place);
+  } catch (e) {
+    console.error('resolve-place error:', e);
+    res.status(500).json({ error: 'Unable to resolve state/city' });
+  }
+});
 
 /**
  * Master types that are safe reference dictionaries (states, cities) and

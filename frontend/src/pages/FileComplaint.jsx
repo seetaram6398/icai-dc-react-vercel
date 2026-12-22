@@ -16,6 +16,7 @@ import './Reports.css';
 const CCODES = ['91', '1', '44', '61', '971', '966', '65', '977', '880', '94', '92'];
 const GOV_COMP_TYPE_LABELS = ['Central Goverment', 'State Goverment', 'Regulatory Authority', 'Statutory Authority', 'Regulatory Agency'];
 const NOT_KNOWN_SCHEDULE = 'NOT_KNOWN';
+const HARD_COPY_DISCLAIMER = 'Any complaint filed online shall be valid only upon submission of the duly signed physical complaint, together with supporting documents in triplicate. Failing such submission, the complaint shall not be processed further.';
 const MAX_DOC_BYTES = 150 * 1024 * 1024;
 const SIGNATURE_MAX_MB = 5;
 const IDENTITY_TYPES = [
@@ -50,6 +51,13 @@ function validateIdentityNumber(type, value) {
     return /^[A-Za-z0-9\-\/]{6,20}$/.test(v.toUpperCase()) ? null : 'Please enter a valid Driving Licence No';
   }
   return /^[A-Za-z0-9\-\/ ]{4,30}$/.test(v) ? null : 'Please enter a valid Identity Number';
+}
+
+// The schedule master also contains a legacy "Not Known" row (ScheduleID 4)
+// whose Part/Item options do not work. The working "Not Known" option is the
+// dedicated NOT_KNOWN_SCHEDULE choice, so exclude the master row.
+function isNotKnownScheduleLabel(label) {
+  return String(label || '').trim().toUpperCase().replace(/\s+/g, ' ') === 'NOT KNOWN';
 }
 
 const emptyForm = {
@@ -300,6 +308,8 @@ export default function FileComplaint({ informationMode = false }) {
   // Preview saves the complaint as a draft (IsTemp=1). It is only considered
   // submitted, and auto-assigned to an SO, when the Submit button is pressed.
   const [isDraftComplaint, setIsDraftComplaint] = useState(searchParams.get('draft') === '1');
+  const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
+  const requiresHardCopyDisclaimer = !isInformant && !isSubSO && !isDD;
 
   const [personName, setPersonName] = useState('');
   const [personMobile, setPersonMobile] = useState('');
@@ -370,7 +380,7 @@ export default function FileComplaint({ informationMode = false }) {
         setProfStates(s.data);
         setMemCommStates(s.data);
         setPaymentModes(pm.data);
-        setSchedules(sc.data);
+        setSchedules((sc.data || []).filter((s) => !isNotKnownScheduleLabel(s.label)));
 
         // Offline (Sub SO) and information forms use the government complaint
         // types (Central/State Government, Regulatory/Statutory Authority).
@@ -501,15 +511,16 @@ export default function FileComplaint({ informationMode = false }) {
   }, [cities, form.cityId, isSubSO]);
 
   // Resolve schedule/part/item labels (edit mode) after masters are available.
-  const resolveScheduleLabels = async (scheds) => {
+  const resolveScheduleLabels = async (scheds, masterOverride) => {
     if (!scheds || !scheds.length) return;
-    let schMaster = schedules;
+    let schMaster = masterOverride || schedules;
     if (!schMaster || !schMaster.length) {
       try {
         const r = await api.get('/masters/8');
         schMaster = r.data || [];
       } catch (_) { schMaster = []; }
     }
+    schMaster = (schMaster || []).filter((s) => !isNotKnownScheduleLabel(s.label));
     let updated = scheds;
     for (const s of scheds) {
       if (s.schedule === NOT_KNOWN_SCHEDULE || s.isNotKnown) {
@@ -542,8 +553,15 @@ export default function FileComplaint({ informationMode = false }) {
     let cancelled = false;
     (async () => {
       try {
-        const { data: d } = await api.get(`/complaints/${editId}`);
+        const [{ data: d }, schRes] = await Promise.all([
+          api.get(`/complaints/${editId}`),
+          schedules.length ? Promise.resolve({ data: schedules }) : api.get('/masters/8').catch(() => ({ data: [] })),
+        ]);
         if (cancelled) return;
+        const schMaster = (schRes.data || []).filter((s) => !isNotKnownScheduleLabel(s.label));
+        const legacyNotKnownScheduleIds = new Set(
+          (schRes.data || []).filter((s) => isNotKnownScheduleLabel(s.label)).map((s) => String(s.value))
+        );
         setIsDraftComplaint(Number(d.IsTemp) === 1);
         setLoadedCompTypeName(d.CompTypeName || '');
         if (!isInformant) setComplainantIsIcaiMember(d.CompMembershipNo ? 'yes' : 'no');
@@ -667,7 +685,8 @@ export default function FileComplaint({ informationMode = false }) {
           firmNo: m.FirmNo || '',
         })));
         const scheds = (d.schedules || []).map((s) => {
-          const notKnown = s.Schedule == null && s.PartNo == null && s.ItemNo == null;
+          const notKnown = (s.Schedule == null && s.PartNo == null && s.ItemNo == null)
+            || legacyNotKnownScheduleIds.has(String(s.Schedule));
           return {
             schedule: notKnown ? NOT_KNOWN_SCHEDULE : (s.Schedule != null ? String(s.Schedule) : ''),
             partNo: notKnown ? '' : (s.PartNo != null ? String(s.PartNo) : ''),
@@ -682,7 +701,7 @@ export default function FileComplaint({ informationMode = false }) {
           };
         });
         setScheduleList(scheds);
-        resolveScheduleLabels(scheds);
+        resolveScheduleLabels(scheds, schMaster);
         if (d.StateID) loadCities(d.StateID, setCities);
         if (d.RStateID) loadCities(d.RStateID, setCommCities);
         // Load professional-state cities for the respondent (firm or member).
@@ -690,33 +709,22 @@ export default function FileComplaint({ informationMode = false }) {
           if (d.FirmProfStateID) loadCities(d.FirmProfStateID, setProfCities);
         } else {
           // For member records, professional state/city may be stored as names (lookup).
-          // Resolve to IDs so the professional dropdowns preselect on edit.
-          const stName = String(d.RStateName || '').trim().toLowerCase();
-          const ctName = String(d.RCityName || d.RCityname || '').trim().toLowerCase();
-          if (stName) {
+          // Resolve to master IDs so the professional dropdowns preselect on edit.
+          const stName = String(d.RStateName || '').trim();
+          const ctName = String(d.RCityName || d.RCityname || '').trim();
+          let stId = '';
+          let ctId = '';
+          try {
+            const pr = await api.post('/masters/resolve-place', { stateName: stName, cityName: ctName });
+            stId = pr.data?.stateId || '';
+            ctId = pr.data?.cityId || '';
+          } catch (_) {}
+          if (stId) {
             try {
-              let stateList = states;
-              if (!stateList || !stateList.length) {
-                const sr = await api.get('/masters/6?option1=2');
-                stateList = sr.data || [];
-              }
-              const stMatch = stateList.find((s) => String(s.label || '').trim().toLowerCase() === stName);
-              if (stMatch) {
-                const stId = String(stMatch.value);
-                let ctId = '';
-                try {
-                  const cr = await api.get(`/masters/7?option1=${stId}`);
-                  const clist = cr.data || [];
-                  setProfCities(clist);
-                  const cm = clist.find((c) => String(c.label || '').trim().toLowerCase() === ctName);
-                  if (cm) ctId = String(cm.value);
-                } catch (_) {}
-                setForm((f) => ({ ...f, firmProfStateId: stId, firmProfCityId: ctId || f.firmProfCityId }));
-              } else if (d.RStateID) {
-                loadCities(d.RStateID, setProfCities);
-                setForm((f) => ({ ...f, firmProfStateId: String(d.RStateID), firmProfCityId: d.RCityID != null ? String(d.RCityID) : f.firmProfCityId }));
-              }
+              const cr = await api.get(`/masters/7?option1=${stId}`);
+              setProfCities(cr.data || []);
             } catch (_) {}
+            setForm((f) => ({ ...f, firmProfStateId: stId, firmProfCityId: ctId || f.firmProfCityId }));
           } else if (d.RStateID) {
             loadCities(d.RStateID, setProfCities);
             setForm((f) => ({ ...f, firmProfStateId: String(d.RStateID), firmProfCityId: d.RCityID != null ? String(d.RCityID) : f.firmProfCityId }));
@@ -893,19 +901,36 @@ export default function FileComplaint({ informationMode = false }) {
       } catch (_) { popup.warning('Invalid CAPTCHA'); loadCaptcha(); return; }
       try {
         const { data } = await api.post('/auth/member-lookup', { membershipNo: memberRegNo });
-        const st = (profStates.length ? profStates : commStates).find(
-          (s) => String(s.label || '').trim().toLowerCase() === String(data.professionalState || '').trim().toLowerCase()
-        );
-        let profCityId = '';
-        if (st) {
+        // Resolve the ICAI state/city names to master IDs. The city may be
+        // inactive or absent from tbl_CityMaster (e.g. DOMBIVALI, MUMBAI), so
+        // use the resolver which activates/adds it before loading the dropdown.
+        let resolved = null;
+        try {
+          const pr = await api.post('/masters/resolve-place', {
+            stateName: data.professionalState || '',
+            cityName: data.city || '',
+          });
+          resolved = pr.data || null;
+        } catch (_) {}
+        const stateList = profStates.length ? profStates : commStates;
+        const st = resolved?.stateId
+          ? stateList.find((s) => String(s.value) === String(resolved.stateId))
+          : stateList.find(
+            (s) => String(s.label || '').trim().toLowerCase() === String(data.professionalState || '').trim().toLowerCase()
+          );
+        const stateId = st ? String(st.value) : (resolved?.stateId || '');
+        let profCityId = resolved?.cityId ? String(resolved.cityId) : '';
+        if (stateId) {
           try {
-            const cr = await api.get(`/masters/7?option1=${st.value}`);
+            const cr = await api.get(`/masters/7?option1=${stateId}`);
             const clist = cr.data || [];
             setProfCities(clist);
-            const cm = clist.find(
-              (c) => String(c.label || '').trim().toLowerCase() === String(data.city || '').trim().toLowerCase()
-            );
-            if (cm) profCityId = String(cm.value);
+            if (!profCityId) {
+              const cm = clist.find(
+                (c) => String(c.label || '').trim().toLowerCase() === String(data.city || '').trim().toLowerCase()
+              );
+              if (cm) profCityId = String(cm.value);
+            }
           } catch (_) {}
         }
         setForm((f) => ({
@@ -919,7 +944,7 @@ export default function FileComplaint({ informationMode = false }) {
           resRCityName: data.city || '',
           resStateName: data.professionalState || '',
           resCityName: data.city || '',
-          firmProfStateId: st ? String(st.value) : '',
+          firmProfStateId: stateId,
           firmProfCityId: profCityId,
           resRegion: regionForState(st?.label || data.professionalState, st?.Region || st?.region),
         }));
@@ -1268,6 +1293,9 @@ export default function FileComplaint({ informationMode = false }) {
     if (!String(form.verificationDate || '').trim()) return 'Please enter Verification Date';
     if (!isSubSO && !isInformant && isFutureDate(form.verificationDate)) return 'Verification Date cannot be in the future';
     if (!String(form.verificationPlace || '').trim()) return 'Please enter Verification Place';
+    if (requiresHardCopyDisclaimer && !disclaimerAccepted) {
+      return 'Please read and accept the hard copy submission disclaimer before submitting the complaint';
+    }
     return null;
   };
 
@@ -1379,7 +1407,7 @@ export default function FileComplaint({ informationMode = false }) {
                 : `The existing complainant login (${data.ComplainantEmail}) can now view this case.`)
             );
           } else if (data.HardCopyPending) {
-            popup.success(`Complaint ${data.CompNo} submitted. Submission of Hardcopy of Form-I: Any complaint filed online shall be valid only upon submission of the duly signed physical complaint, together with supporting documents in triplicate. Failing such submission, the complaint shall not be processed further.`);
+            popup.success(`Complaint ${data.CompNo} submitted. Submission of Hardcopy of Form-I: ${HARD_COPY_DISCLAIMER}`);
           } else {
             popup.success(isDraftComplaint
               ? `Complaint ${data.CompNo || editId} submitted successfully`
@@ -1401,7 +1429,7 @@ export default function FileComplaint({ informationMode = false }) {
           );
           navigate(`/complaints/${data.CompID}`);
         } else if (data.HardCopyPending) {
-          popup.success(`Complaint ${data.CompNo} filed successfully. Submission of Hardcopy of Form-I: Any complaint filed online shall be valid only upon submission of the duly signed physical complaint, together with supporting documents in triplicate. Failing such submission, the complaint shall not be processed further.`);
+          popup.success(`Complaint ${data.CompNo} filed successfully. Submission of Hardcopy of Form-I: ${HARD_COPY_DISCLAIMER}`);
           navigate(`/complaints/${data.CompID}`);
         } else {
           popup.success(`Complaint ${data.CompNo} filed successfully`);
@@ -2285,6 +2313,28 @@ export default function FileComplaint({ informationMode = false }) {
           </div>
         </div>
       </div>
+      )}
+
+      {/* ===== HARD COPY DISCLAIMER (online Form I) ===== */}
+      {requiresHardCopyDisclaimer && (
+        <div className="card mb-3 border-warning">
+          <div className="card-body bg-warning bg-opacity-10">
+            <div className="fw-semibold mb-2">Submission of Hardcopy of Form-I<span className="req-asterisk"> *</span></div>
+            <p className="mb-3">{HARD_COPY_DISCLAIMER}</p>
+            <div className="form-check">
+              <input
+                className="form-check-input"
+                type="checkbox"
+                id="hardCopyDisclaimer"
+                checked={disclaimerAccepted}
+                onChange={(e) => setDisclaimerAccepted(e.target.checked)}
+              />
+              <label className="form-check-label fw-semibold" htmlFor="hardCopyDisclaimer">
+                I have read and understood the above disclaimer
+              </label>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ===== SUBMIT ===== */}
