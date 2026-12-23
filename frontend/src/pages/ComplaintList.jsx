@@ -48,7 +48,7 @@ function ComplaintList({ informationMode = false }) {
   // Rule 5(4) - the staff (Admin / DD / SO) also see the clubbing and closure
   // relationships in the complaint list; the parties only ever see complaint
   // numbers, never any other detail of a clubbed complaint.
-  const showClubbingDetails = [1, 4, 5].includes(ut);
+  const showClubbingDetails = showInformation ? [1, 15, 16].includes(ut) : [1, 4, 5].includes(ut);
   const statusIds = searchParams.get('statusIds') || '';
   const actionPending = searchParams.get('actionPending') === '1';
   const complaintMode = searchParams.get('complaintMode') || '';

@@ -86,7 +86,7 @@ router.get('/:type', (req, res, next) => {
         break;
       case 12:
         sqlStr = ([15, 16].includes(Number(req.user?.UserType)) || req.query.informationScope === 'information')
-          ? 'SELECT StatusID AS value, UPPER(StatusName) AS label FROM tbl_StatusMaster WHERE StatusID IN (135, 136, 137) ORDER BY DisplayOrder'
+          ? 'SELECT StatusID AS value, UPPER(StatusName) AS label FROM tbl_StatusMaster WHERE StatusID NOT IN (22, 23, 61, 122) ORDER BY DisplayOrder'
           : 'SELECT StatusID AS value, UPPER(StatusName) AS label FROM tbl_StatusMaster WHERE StatusID NOT IN (135, 136, 137) ORDER BY DisplayOrder';
         break;
       case 13:

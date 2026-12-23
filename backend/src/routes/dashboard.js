@@ -39,8 +39,10 @@ router.get('/', async (req, res) => {
     const conds = [];
 
     if ([15, 16].includes(userType)) {
+      // Information records now follow the full Complaint Portal workflow
+      // (without Rejoinder), so every stage except Rejoinder appears here.
       conds.push('IsInformant=1');
-      conds.push(`StatusID IN (${INFORMATION_STATUS_IDS.join(', ')})`);
+      conds.push('StatusID NOT IN (22, 23, 61, 122)');
     } else {
       conds.push('ISNULL(IsInformant, 0)=0');
       conds.push(`StatusID NOT IN (${INFORMATION_STATUS_IDS.join(', ')})`);

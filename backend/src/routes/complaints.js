@@ -50,7 +50,8 @@ router.use((req, res, next) => {
   }
   if (ut === 16) {
     const isStatusChange = req.method === 'POST' && /^\/\d+\/status$/.test(req.path);
-    if (req.method === 'GET' || req.method === 'HEAD' || isStatusChange) return next();
+    const isAdRequest = req.method === 'POST' && /^\/\d+\/additional-document-request$/.test(req.path);
+    if (req.method === 'GET' || req.method === 'HEAD' || isStatusChange || isAdRequest) return next();
     return res.status(403).json({ error: 'Info SO can only review and update information records' });
   }
   return next();
@@ -140,7 +141,10 @@ async function getComplaintAccess(req, id) {
     const c = rows[0];
     const isInfoRecord = Number(c.IsInformant) === 1;
     const ut = Number(req.user.UserType);
-    if (isInfoRecord && ![1, 15, 16].includes(ut)) {
+    const answerableForGate = isInfoRecord ? await query('SELECT * FROM tbl_AnswerableMember WHERE CompID=@id', { id }) : [];
+    const infoPartyRole = isInfoRecord ? resolvePartyRole(req.user, c, answerableForGate) : null;
+    const isInfoPartyViewer = isInfoRecord && ut === 2 && ['respondent', 'thirdparty'].includes(infoPartyRole);
+    if (isInfoRecord && ![1, 15, 16].includes(ut) && !isInfoPartyViewer) {
       return { allowed: false, reason: 'You are not authorised to view this information record' };
     }
     if (!isInfoRecord && INFORMATION_ROLES.includes(ut)) {
@@ -153,10 +157,14 @@ async function getComplaintAccess(req, id) {
       );
       if (!own.length) return { allowed: false, reason: 'You are not authorised to view this information record' };
     }
-    const answerable = await query('SELECT * FROM tbl_AnswerableMember WHERE CompID=@id', { id });
-    let viewerRole = resolvePartyRole(req.user, c, answerable);
+    const answerable = isInfoRecord ? answerableForGate : await query('SELECT * FROM tbl_AnswerableMember WHERE CompID=@id', { id });
+    // Info Sub SO creates information records on behalf of the informant, so
+    // their UserID must not make them a "complainant" party. Info users are
+    // internal staff; the respondent / answerable members remain parties.
+    const isInfoStaffViewer = isInfoRecord && [1, 15, 16].includes(ut);
+    let viewerRole = isInfoStaffViewer ? null : resolvePartyRole(req.user, c, answerable);
     const directComplainant = viewerRole === 'complainant';
-    const viewerIsInternal = isInfoRecord ? true : (isInternalUser(req.user) && !viewerRole);
+    const viewerIsInternal = isInfoStaffViewer || (!isInfoRecord && isInternalUser(req.user) && !viewerRole);
     if (!viewerIsInternal && !viewerRole) {
       const clubbedParty = isClubbedComplainant(req.user, c) ||
         (await query(
@@ -241,6 +249,10 @@ const INFORMATION_STATUSES = [
   INFORMATION_UNDER_SCRUTINY_STATUS,
   INFORMATION_DISPOSED_STATUS,
 ];
+// Rejoinder is the one stage that does not apply to the Information Portal.
+// Every other Complaint Portal stage is available to information records,
+// handled entirely by the Info SO (UserType 16).
+const INFORMATION_EXCLUDED_STATUSES = [22, 23, 61, 122];
 
 function clientBaseUrl() {
   return String(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
@@ -696,7 +708,20 @@ async function resolveSOFromStatement(compId) {
      ORDER BY CompStatusID DESC`,
     { id: compId }
   );
-  return rows.length ? rows[0].UserToID : null;
+  if (rows.length) return rows[0].UserToID;
+
+  // Information records are handled solely by the Info SO. The status-50 row
+  // may have no explicit UserToID, so fall back to the Info SO who issued the
+  // written-statement query (status 15) or made the registration note (124).
+  const info = await query('SELECT TOP 1 IsInformant FROM tbl_NewComplaint WHERE CompID=@id', { id: compId });
+  if (!info.length || Number(info[0].IsInformant) !== 1) return null;
+  const infoSo = await query(
+    `SELECT TOP 1 UserID FROM tbl_ComplaintStatus
+     WHERE CompaintID=@id AND StatusID IN (15, 124, 50) AND UserID IS NOT NULL
+     ORDER BY CompStatusID DESC`,
+    { id: compId }
+  );
+  return infoSo.length ? infoSo[0].UserID : null;
 }
 
 /**
@@ -1482,7 +1507,10 @@ router.get('/:id', async (req, res) => {
     if (complaint.length === 0) return res.status(404).json({ error: 'Complaint not found' });
     const isInfoRecord = Number(complaint[0].IsInformant) === 1;
     const ut = Number(req.user.UserType);
-    if (isInfoRecord && ![1, 15, 16].includes(ut)) {
+    const answerable = await query('SELECT * FROM tbl_AnswerableMember WHERE CompID=@id', { id });
+    const infoPartyRole = isInfoRecord ? resolvePartyRole(req.user, complaint[0], answerable) : null;
+    const isInfoPartyViewer = isInfoRecord && ut === 2 && ['respondent', 'thirdparty'].includes(infoPartyRole);
+    if (isInfoRecord && ![1, 15, 16].includes(ut) && !isInfoPartyViewer) {
       return res.status(403).json({ error: 'You are not authorised to view this information record' });
     }
     if (!isInfoRecord && INFORMATION_ROLES.includes(ut)) {
@@ -1538,7 +1566,6 @@ router.get('/:id', async (req, res) => {
       console.error('load complaint defects error:', defectErr.message);
     }
     const factPersons = await query('SELECT * FROM tbl_FactPersons WHERE CompID=@id', { id });
-    const answerable = await query('SELECT * FROM tbl_AnswerableMember WHERE CompID=@id', { id });
     const audioVideo = await query('SELECT * FROM tbl_AudioVideoAttachment WHERE ComplaintID=@id', { id });
     const schedules = await query('SELECT * FROM tbl_ScheduleList WHERE CompID=@id', { id });
     const statusHistory = await query(
@@ -1585,9 +1612,13 @@ router.get('/:id', async (req, res) => {
     //     the case together and see every document attached by any of them.
     //   - the parties (complainant, respondent, third party / answerable member)
     //     only ever see the letters communicated to them and their own entries.
-    let viewerRole = resolvePartyRole(req.user, complaint[0], answerable);
+    // Information records are filed by the Info Sub SO, not by an individual
+    // complainant login. Info staff see the full internal view, while the
+    // respondent and answerable members are still parties to the case.
+    const isInfoStaffViewer = isInfoRecord && [1, 15, 16].includes(ut);
+    let viewerRole = isInfoStaffViewer ? null : resolvePartyRole(req.user, complaint[0], answerable);
     const directComplainant = viewerRole === 'complainant';
-    const viewerIsInternal = isInfoRecord ? true : (isInternalUser(req.user) && !viewerRole);
+    const viewerIsInternal = isInfoStaffViewer || (!isInfoRecord && isInternalUser(req.user) && !viewerRole);
     if (!viewerIsInternal && !viewerRole) {
       // The first complainant of the complaint this one is clubbed with, and the
       // complainant of a complaint clubbed against this one, are parties too.
@@ -2301,8 +2332,11 @@ router.post('/:id/complainant-rejoinder', async (req, res) => {
       return res.status(400).json({ error: 'Please upload the rejoinder document' });
     }
 
-    const compRow = await query('SELECT CompNo, StatusID, UserID FROM tbl_NewComplaint WHERE CompID=@id', { id: compId });
+    const compRow = await query('SELECT CompNo, StatusID, UserID, IsInformant FROM tbl_NewComplaint WHERE CompID=@id', { id: compId });
     if (compRow.length === 0) return res.status(404).json({ error: 'Complaint not found' });
+    if (Number(compRow[0].IsInformant) === 1) {
+      return res.status(400).json({ error: 'Rejoinder is not applicable to information records' });
+    }
     if (Number(compRow[0].UserID) !== userId) {
       return res.status(403).json({ error: 'Only the complainant can submit the rejoinder' });
     }
@@ -2393,10 +2427,13 @@ router.post('/:id/additional-document-request', async (req, res) => {
     }
 
     const compRow = await query(
-      'SELECT CompID, CompNo, StatusID, UserID, ResEmailID FROM tbl_NewComplaint WHERE CompID=@id',
+      'SELECT CompID, CompNo, StatusID, UserID, ResEmailID, IsInformant FROM tbl_NewComplaint WHERE CompID=@id',
       { id: compId }
     );
     if (compRow.length === 0) return res.status(404).json({ error: 'Complaint not found' });
+    if (Number(compRow[0].IsInformant) === 1 && ![1, 16].includes(Number(req.user.UserType))) {
+      return res.status(403).json({ error: 'Only Info SO can call for an additional document on an information record' });
+    }
     if (Number(compRow[0].StatusID) !== 56) {
       return res.status(409).json({
         error: 'The additional document can be called for only after the Director Discipline has approved it',
@@ -3779,7 +3816,7 @@ router.post('/:id/defects/respond', async (req, res) => {
 router.post('/:id/status', async (req, res) => {
   try {
     const id = req.params.id;
-    const { statusId, remarks, userToId, attachment, commonField, extensionTime, decisionValue, clubbedWithCompId, clubRule, defects, customDefects } = req.body;
+    let { statusId, remarks, userToId, attachment, commonField, extensionTime, decisionValue, clubbedWithCompId, clubRule, defects, customDefects } = req.body;
     const userId = req.user.UserID;
 
     const beforeRow = await query(
@@ -3793,8 +3830,13 @@ router.post('/:id/status', async (req, res) => {
       if (![1, 16].includes(ut)) {
         return res.status(403).json({ error: 'Only Info SO can update an information record' });
       }
-      if (Number(statusId) === 3 || !INFORMATION_STATUSES.includes(Number(statusId))) {
-        return res.status(400).json({ error: 'Information records do not use the complaint defect workflow' });
+      if (INFORMATION_EXCLUDED_STATUSES.includes(Number(statusId))) {
+        return res.status(400).json({ error: 'Rejoinder is not applicable to information records' });
+      }
+      // The Info SO takes every decision in the Information Portal. Never let
+      // an information record be assigned to a Complaint Portal staff account.
+      if (userToId === undefined || userToId === null || userToId === '') {
+        userToId = userId;
       }
     } else if (INFORMATION_ROLES.includes(ut)) {
       return res.status(403).json({ error: 'Info users can only update information records' });
@@ -3809,8 +3851,15 @@ router.post('/:id/status', async (req, res) => {
     let woUserId = null;
     let ddUserId = null;
     if (isAutoForward) {
-      woUserId = await resolveFixedWO();
-      ddUserId = await resolveFixedDD();
+      if (isInfoRecord) {
+        // No Working Officer / Director Discipline in the Information Portal:
+        // the recommendation goes straight back to the Info SO for approval.
+        woUserId = Number(userId);
+        ddUserId = Number(userId);
+      } else {
+        woUserId = await resolveFixedWO();
+        ddUserId = await resolveFixedDD();
+      }
     }
 
     // Rule 5(4): link / unlink the previous complaint the Director is acting on.
@@ -4026,7 +4075,9 @@ router.post('/:id/status', async (req, res) => {
           id,
           userId: woUserId || userId,
           userToId: ddUserId,
-          remarks: 'Auto-approved at the Working Officer level and forwarded to the Director Discipline.',
+          remarks: isInfoRecord
+            ? 'Info SO recommendation auto-approved for Info SO decision.'
+            : 'Auto-approved at the Working Officer level and forwarded to the Director Discipline.',
           commonField: commonField || null,
         }
       );
@@ -4066,9 +4117,9 @@ router.post('/:id/status', async (req, res) => {
         try {
           mailed = await sendMail(
             letter.toEmail,
-            `Written Statement sought - Complaint ${letter.compNo || compNo}`,
+            `Written Statement sought - ${isInfoRecord ? 'Information' : 'Complaint'} ${letter.compNo || compNo}`,
             `<p>Dear Sir/Madam,</p>
-             <p>The Disciplinary Directorate has sought your Written Statement in the matter of complaint <b>${letter.compNo || compNo}</b>.</p>
+             <p>The Disciplinary Directorate has sought your Written Statement in the matter of ${isInfoRecord ? 'information' : 'complaint'} <b>${letter.compNo || compNo}</b>.</p>
              <p>The written statement, duly signed in original, is required to be submitted within 21 days of receipt of the attached letter. A copy of the letter is attached herewith.</p>
              <p>Regards,<br/>ICAI Disciplinary Directorate</p>`,
             [{ filename: `WS-Query-${letter.compNo || compNo}.pdf`, content: letter.buffer }]
@@ -4179,7 +4230,9 @@ router.post('/:id/status', async (req, res) => {
           ClubbedWithCompID: clubbedWithCompId !== undefined ? (clubbedWithCompId || null) : oldClubbedWith,
           ClubRule: clubRule || oldClubRule,
         },
-        details: `SO recommended ${commonField || 'the complaint'} to the Working Officer.`,
+        details: isInfoRecord
+          ? `Info SO recommended ${commonField || 'registration'} for Info SO decision.`
+          : `SO recommended ${commonField || 'the complaint'} to the Working Officer.`,
       });
       await writeAudit(req, {
         compId: id,
@@ -4194,9 +4247,13 @@ router.post('/:id/status', async (req, res) => {
           StatusID: 5,
           Recommendation: commonField || null,
           AssignedTo: ddUserId,
-          Remarks: 'Auto-approved at the Working Officer level and forwarded to the Director Discipline.',
+          Remarks: isInfoRecord
+            ? 'Info SO recommendation auto-approved for Info SO decision.'
+            : 'Auto-approved at the Working Officer level and forwarded to the Director Discipline.',
         },
-        details: 'Working Officer approval applied automatically; forwarded to Director Discipline.',
+        details: isInfoRecord
+          ? 'Info SO recommendation applied automatically; awaiting Info SO decision.'
+          : 'Working Officer approval applied automatically; forwarded to Director Discipline.',
       });
     } else {
       await writeAudit(req, {
@@ -4222,7 +4279,9 @@ router.post('/:id/status', async (req, res) => {
 
     let responseMessage = 'Status updated';
     if (isAutoForward) {
-      responseMessage = 'Recommendation auto-approved by the Working Officer and forwarded to the Director Discipline.';
+      responseMessage = isInfoRecord
+        ? 'Info SO recommendation recorded and forwarded for Info SO decision.'
+        : 'Recommendation auto-approved by the Working Officer and forwarded to the Director Discipline.';
     } else if (Number(statusId) === 50) {
       responseMessage = autoWs && autoWs.sent
         ? 'Registration agreed. The written-statement query was auto-approved at the SO level, attached and e-mailed to the respondent.'
@@ -4559,17 +4618,19 @@ router.post('/', async (req, res) => {
     // Drafts are never assigned - they wait until the complainant submits.
     // A Sub SO's offline complaint is submitted and forwarded in one step.
     if (!isDraft && isInformant) {
+      // Information Portal follows the same process flow as the Complaint
+      // Portal (minus Rejoinder): enter Status 2 (Scrutiny) assigned to the
+      // Info SO, and let the Info SO drive every subsequent stage.
       const fixedInfoSO = await resolveFixedInfoSO();
       if (fixedInfoSO) {
         assignedSO = fixedInfoSO;
         await executeNonQuery(
           `INSERT INTO tbl_ComplaintStatus (CompaintID, StatusID, UserID, UserToID, StatusDate, Remarks)
-           VALUES (@id, @infoStatus, @userId, @userToId, GETDATE(), 'Forwarded to the Info SO for scrutiny')`,
-          { id: compId, infoStatus: INFORMATION_UNDER_SCRUTINY_STATUS, userId, userToId: fixedInfoSO }
+           VALUES (@id, 2, @userId, @userToId, GETDATE(), 'Forwarded to the Info SO for scrutiny')`,
+          { id: compId, userId, userToId: fixedInfoSO }
         );
-        await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=@infoStatus WHERE CompID=@id', {
+        await executeNonQuery('UPDATE tbl_NewComplaint SET StatusID=2 WHERE CompID=@id', {
           id: compId,
-          infoStatus: INFORMATION_UNDER_SCRUTINY_STATUS,
         });
       }
     } else if (!isDraft && !isOnlineHardCopy) {
@@ -4737,7 +4798,7 @@ router.post('/', async (req, res) => {
       newValues: {
         CompNo: compNo,
         IsTemp: isDraft ? 1 : 0,
-        StatusID: isDraft ? 1 : (isInformant ? (assignedSO ? INFORMATION_UNDER_SCRUTINY_STATUS : INFORMATION_SUBMITTED_STATUS) : (isSubSO ? (assignedSO ? 2 : OFFLINE_SUBMITTED_STATUS) : HARD_COPY_PENDING_STATUS)),
+        StatusID: isDraft ? 1 : (isInformant ? (assignedSO ? 2 : INFORMATION_SUBMITTED_STATUS) : (isSubSO ? (assignedSO ? 2 : OFFLINE_SUBMITTED_STATUS) : HARD_COPY_PENDING_STATUS)),
         AssignedTo: assignedSO,
         CompTypeID: b.compTypeId || null,
         Complainant: b.name || complainant?.[0]?.NameOfTheUser || null,

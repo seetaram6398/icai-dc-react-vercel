@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api/client';
+import { uploadFile } from '../api/upload';
 import { useAuth } from '../context/AuthContext';
 import { usePopups } from '../components/Popup';
+import RichEditor from '../components/RichEditor';
+import { statusText } from '../utils/statusText';
+import {
+  INFORMATION_WORKFLOW_PANELS,
+  INFO_ADMIN_USER_TYPES,
+} from '../workflows/informationWorkflow';
 import './Reports.css';
-
-const INFORMATION_UNDER_SCRUTINY_STATUS = 136;
-const INFORMATION_DISPOSED_STATUS = 137;
 
 function formatDate(value) {
   if (!value) return '—';
@@ -23,6 +27,340 @@ function Field({ label, value }) {
   );
 }
 
+/**
+ * Status transition card used by the Info SO. Mirrors the Complaint Portal's
+ * workflow actions, but every decision is taken by the Info SO and the
+ * Rejoinder stage is deliberately absent.
+ */
+function InfoWorkflowCard({ panel, data, onTransition }) {
+  const popup = usePopups();
+  const [choice, setChoice] = useState('');
+  const [remarks, setRemarks] = useState('');
+  const [file, setFile] = useState(null);
+  const [defects, setDefects] = useState([]);
+  const [catalog, setCatalog] = useState([]);
+  const [adParty, setAdParty] = useState('respondent');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setChoice('');
+    setRemarks('');
+    setFile(null);
+    setDefects([]);
+  }, [data?.StatusID]);
+
+  useEffect(() => {
+    if (panel.defects) {
+      api.get('/complaints/defect-catalog').then((res) => setCatalog(res.data?.defects || [])).catch(() => setCatalog([]));
+    }
+  }, [panel.defects]);
+
+  const selected = panel.controls?.find((c) => c.label === choice) || null;
+
+  const validatePdf = (f) => {
+    if (!f) return true;
+    const ext = f.name.split('.').pop().toLowerCase();
+    if (ext !== 'pdf') {
+      popup.warning('Only .pdf file format supported.');
+      return false;
+    }
+    if (f.size > 20 * 1024 * 1024) {
+      popup.warning('Total File Size should be less than 20 MB.');
+      return false;
+    }
+    return true;
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!choice) {
+      popup.warning('Please select one of the options.');
+      return;
+    }
+    if (selected?.attach && !file) {
+      popup.warning('Please upload documents.');
+      return;
+    }
+    if (!validatePdf(file)) return;
+    if (selected?.defects && !defects.length) {
+      popup.warning('Please select at least one defect.');
+      return;
+    }
+    if (panel.action === 'additionalDocumentRequest' && !file) {
+      popup.warning('Please upload the query letter.');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (panel.action === 'additionalDocumentRequest') {
+        const up = await uploadFile(file, 'workflow');
+        await api.post(`/complaints/${data.CompID}/additional-document-request`, {
+          parties: [adParty],
+          remarks: remarks.trim() || 'Additional document called for',
+          attachment: up.path || up.filename || null,
+        });
+      } else {
+        let attachment = null;
+        if (file) {
+          const up = await uploadFile(file, 'workflow');
+          attachment = up.path || up.filename || null;
+        }
+        let statusId = selected.statusId;
+        if (statusId === 'RETURN_TO_PREV') {
+          const rows = data.statusHistory || [];
+          const idx = rows.findIndex((h) => [127, 128, 129].includes(Number(h.StatusID)));
+          statusId = idx >= 0 && rows[idx + 1] ? Number(rows[idx + 1].StatusID) : 16;
+        }
+        await api.post(`/complaints/${data.CompID}/status`, {
+          statusId,
+          remarks: remarks.trim() || null,
+          attachment,
+          commonField: selected.commonField,
+          decisionValue: selected.decisionValue,
+          clubbedWithCompId: selected.clearClubbing ? null : undefined,
+          ...(selected.defects ? { defects } : {}),
+        });
+      }
+      popup.success('Action taken successfully...');
+      setChoice('');
+      setRemarks('');
+      setFile(null);
+      setDefects([]);
+      await onTransition();
+    } catch (ex) {
+      popup.error(ex?.response?.data?.error || 'Failed to take action. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card ds-card mb-4">
+      <div className="card-header">
+        <div className="card-title"><i className={`bi ${panel.icon || 'bi-check2-square'}`} />{panel.title}</div>
+      </div>
+      <div className="card-body">
+        {panel.caption && <p className="small text-muted mb-3">{panel.caption}</p>}
+        {panel.awaitingParties ? (
+          <div className="alert alert-warning small mb-0">
+            <i className="bi bi-clock me-1" />Awaiting the additional document from the party. The information moves forward once it is received.
+          </div>
+        ) : (
+          <form onSubmit={submit}>
+            {panel.action === 'additionalDocumentRequest' ? (
+              <div className="mb-3">
+                <label className="form-label small fw-semibold">Call the additional document from</label>
+                <select className="form-select" value={adParty} onChange={(e) => setAdParty(e.target.value)}>
+                  <option value="respondent">Respondent</option>
+                  {!!(data.answerable || []).filter((m) => m.MemEmailID && String(m.MemEmailID).trim()).length && (
+                    <option value="thirdparty">Third Party / Answerable Member</option>
+                  )}
+                </select>
+              </div>
+            ) : (
+              <div className="mb-3">
+                <label className="form-label small fw-semibold">Please select one of the option</label>
+                <div className="radio-card-list mt-2">
+                  {panel.controls.map((ctrl) => (
+                    <label className="radio-card" key={ctrl.label}>
+                      <input
+                        className="form-check-input"
+                        type="radio"
+                        name={`info_wf_${panel.title}`}
+                        value={ctrl.label}
+                        checked={choice === ctrl.label}
+                        onChange={(e) => setChoice(e.target.value)}
+                      />
+                      <span className="radio-card-label">{ctrl.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selected?.defects && (
+              <div className="mb-3">
+                <label className="form-label small fw-semibold">Defects</label>
+                <div style={{ maxHeight: 220, overflowY: 'auto' }} className="border rounded p-2">
+                  {catalog.map((defect) => (
+                    <div className="form-check" key={defect.code}>
+                      <input
+                        className="form-check-input"
+                        type="checkbox"
+                        id={`defect_${defect.code}`}
+                        checked={defects.includes(defect.code)}
+                        onChange={(e) => setDefects((prev) => e.target.checked
+                          ? [...prev, defect.code]
+                          : prev.filter((c) => c !== defect.code))}
+                      />
+                      <label className="form-check-label small" htmlFor={`defect_${defect.code}`}>
+                        {defect.code} - {defect.text || defect.label}
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(selected?.attach || panel.action === 'additionalDocumentRequest') && (
+              <div className="mb-3">
+                <label className="form-label small fw-semibold">Attachment (PDF, max 20 MB)</label>
+                <input type="file" className="form-control" accept=".pdf" onChange={(e) => setFile(e.target.files[0] || null)} />
+              </div>
+            )}
+
+            <div className="mb-3">
+              <label className="form-label small fw-semibold">Remarks <span className="text-danger">*</span></label>
+              <RichEditor value={remarks} onChange={setRemarks} required />
+            </div>
+            <button type="submit" className="btn btn-primary w-100" disabled={busy}>
+              {busy && <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" />}
+              <i className="bi bi-send me-1" />Submit
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Respondent's reply to the Written Statement query (status 15). */
+function InfoRespondentCard({ data, onRefresh }) {
+  const popup = usePopups();
+  const [choice, setChoice] = useState('written');
+  const [remarks, setRemarks] = useState('');
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!file) {
+      popup.warning('Please upload the document.');
+      return;
+    }
+    if (file.name.split('.').pop().toLowerCase() !== 'pdf') {
+      popup.warning('Only .pdf file format supported.');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      popup.warning('Total File Size should be less than 20 MB.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const up = await uploadFile(file, 'respondent');
+      const res = await api.post(`/complaints/${data.CompID}/respondent-response`, {
+        kind: choice,
+        remarks: remarks.trim(),
+        attachment: up.path || up.filename || null,
+      });
+      popup.success(res.data.message || 'Action taken successfully.');
+      setRemarks('');
+      setFile(null);
+      await onRefresh();
+    } catch (ex) {
+      popup.error(ex?.response?.data?.error || 'Failed to submit. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card ds-card mb-4">
+      <div className="card-header">
+        <div className="card-title"><i className="bi bi-file-earmark-text" />Response to Written Statement Query</div>
+      </div>
+      <div className="card-body">
+        {Number(data.IsFirm) === 1 && !!(data.answerable || []).length && (
+          <div className="alert alert-info small">
+            Written statement is filed by the answerable members of the firm. Each member must log in with their own email and submit separately.
+          </div>
+        )}
+        <form onSubmit={submit}>
+          <div className="mb-3">
+            <label className="form-label small fw-semibold">Please select one of the option</label>
+            <div className="radio-card-list mt-2">
+              <label className="radio-card">
+                <input className="form-check-input" type="radio" name="infoResp" value="written" checked={choice === 'written'} onChange={(e) => setChoice(e.target.value)} />
+                <span className="radio-card-label">Submit Written Statement</span>
+              </label>
+              <label className="radio-card">
+                <input className="form-check-input" type="radio" name="infoResp" value="rule12" checked={choice === 'rule12'} onChange={(e) => setChoice(e.target.value)} />
+                <span className="radio-card-label">Application Under Rule 12</span>
+              </label>
+            </div>
+          </div>
+          <div className="mb-3">
+            <label className="form-label small fw-semibold">Attachment (PDF, max 20 MB)</label>
+            <input type="file" className="form-control" accept=".pdf" onChange={(e) => setFile(e.target.files[0] || null)} />
+          </div>
+          <div className="mb-3">
+            <label className="form-label small fw-semibold">Remarks <span className="text-danger">*</span></label>
+            <RichEditor value={remarks} onChange={setRemarks} required />
+          </div>
+          <button type="submit" className="btn btn-primary w-100" disabled={busy}>
+            {busy && <span className="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true" />}
+            <i className="bi bi-send me-1" />Submit
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/** Party's reply to an additional document query (status 51). */
+function InfoAdditionalDocumentCard({ data, onRefresh }) {
+  const popup = usePopups();
+  const [remarks, setRemarks] = useState('');
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!file) {
+      popup.warning('Please upload the additional document.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const up = await uploadFile(file, 'respondent');
+      await api.post(`/complaints/${data.CompID}/additional-document`, {
+        remarks: remarks.trim(),
+        attachment: up.path || up.filename || null,
+      });
+      popup.success('Additional document submitted.');
+      setRemarks('');
+      setFile(null);
+      await onRefresh();
+    } catch (ex) {
+      popup.error(ex?.response?.data?.error || 'Failed to submit.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card ds-card mb-4">
+      <div className="card-header">
+        <div className="card-title"><i className="bi bi-paperclip" />Submit Additional Document</div>
+      </div>
+      <div className="card-body">
+        <form onSubmit={submit}>
+          <div className="mb-3">
+            <label className="form-label small fw-semibold">Attachment (PDF, max 20 MB)</label>
+            <input type="file" className="form-control" accept=".pdf" onChange={(e) => setFile(e.target.files[0] || null)} />
+          </div>
+          <div className="mb-3">
+            <label className="form-label small fw-semibold">Remarks <span className="text-danger">*</span></label>
+            <RichEditor value={remarks} onChange={setRemarks} required />
+          </div>
+          <button type="submit" className="btn btn-primary w-100" disabled={busy}>Submit</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function InformantDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -33,7 +371,8 @@ export default function InformantDetail() {
   const [busy, setBusy] = useState(false);
   const [clubTarget, setClubTarget] = useState('');
   const [clubRule, setClubRule] = useState('a');
-  const canReview = [1, 16].includes(Number(user?.UserType));
+  const ut = Number(user?.UserType);
+  const canReview = INFO_ADMIN_USER_TYPES.includes(ut);
 
   const load = async () => {
     try {
@@ -94,6 +433,21 @@ export default function InformantDetail() {
     return <div className="text-center p-5 text-muted">Loading information record...</div>;
   }
 
+  const activePanels = canReview
+    ? INFORMATION_WORKFLOW_PANELS.filter((p) => p.statuses.includes(Number(data.StatusID)))
+    : [];
+  const email = String(user?.Email || '').trim().toLowerCase();
+  const isRespondent = !!(
+    data.ResEmailID && String(data.ResEmailID).trim().toLowerCase() === email
+  );
+  const isAnswerableMember = !!((data.answerable || []).find(
+    (m) => m.MemEmailID && String(m.MemEmailID).trim().toLowerCase() === email
+  ));
+  const adRequest = data.additionalDocumentRequest || null;
+  const adPending = !!(adRequest && (adRequest.Pending || []).includes(
+    isRespondent ? 'respondent' : isAnswerableMember ? 'thirdparty' : null
+  ));
+
   return (
     <div>
       <div className="page-header">
@@ -107,7 +461,7 @@ export default function InformantDetail() {
           <div className="report-header-text">
             <h2 className="page-title">Information {data.CompNo}</h2>
             <p className="page-subtitle">
-              Status: <span className="fw-semibold">{data.StatusName || '—'}</span> · Received {formatDate(data.EntryDate)}
+              Status: <span className="fw-semibold">{statusText(data.StatusName) || '—'}</span> · Received {formatDate(data.EntryDate)}
             </p>
           </div>
         </div>
@@ -182,15 +536,21 @@ export default function InformantDetail() {
                 <th>Status</th>
                 <th>Remarks</th>
                 <th>By</th>
+                <th>Document</th>
               </tr>
             </thead>
             <tbody>
               {(data.statusHistory || []).map((s) => (
                 <tr key={s.CompStatusID}>
                   <td>{formatDate(s.StatusDate)}</td>
-                  <td>{s.StatusName}</td>
+                  <td>{statusText(s.StatusName) || '—'}</td>
                   <td>{s.Remarks || '—'}</td>
                   <td>{s.ByUserName || '—'}</td>
+                  <td>{s.Attachment ? (
+                    <a href={`/documents/${s.Attachment}`} target="_blank" rel="noreferrer" className="doc-chip">
+                      <i className="bi bi-file-earmark-pdf me-1" />View PDF
+                    </a>
+                  ) : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -198,40 +558,25 @@ export default function InformantDetail() {
         </div>
       </div>
 
+      {/* Info SO actions mirror the Complaint Portal workflow, minus Rejoinder. */}
+      {activePanels.map((panel) => (
+        <InfoWorkflowCard key={panel.title} panel={panel} data={data} onTransition={load} />
+      ))}
+
+      {/* Respondent actions for the WS query and additional document request. */}
+      {Number(data.StatusID) === 15 && (isRespondent || isAnswerableMember) && (
+        <InfoRespondentCard data={data} onRefresh={load} />
+      )}
+      {Number(data.StatusID) === 51 && adRequest && !adRequest.ViewerSubmitted && adPending && (
+        <InfoAdditionalDocumentCard data={data} onRefresh={load} />
+      )}
+
       {canReview && (
         <div className="card ds-card mb-5">
           <div className="card-header">
-            <div className="card-title"><i className="bi bi-check2-square" />Info SO Actions</div>
+            <div className="card-title"><i className="bi bi-diagram-3" />Rule 5(4) Clubbing</div>
           </div>
           <div className="card-body">
-            <div className="d-flex flex-wrap gap-2 mb-4">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => updateStatus(
-                  INFORMATION_UNDER_SCRUTINY_STATUS,
-                  {},
-                  'Information marked under scrutiny by Info SO'
-                )}
-              >
-                Mark Under Scrutiny
-              </button>
-              <button
-                type="button"
-                className="btn btn-success"
-                disabled={busy}
-                onClick={() => updateStatus(
-                  INFORMATION_DISPOSED_STATUS,
-                  {},
-                  'Information disposed by Info SO'
-                )}
-              >
-                Mark Disposed
-              </button>
-            </div>
-            <hr />
-            <h6 className="fw-semibold">Rule 5(4) Clubbing</h6>
             <div className="row g-3 align-items-end">
               <div className="col-md-5">
                 <label className="form-label small fw-semibold">Club with information</label>
@@ -256,7 +601,7 @@ export default function InformantDetail() {
                   className="btn btn-outline-primary"
                   disabled={busy || !clubTarget}
                   onClick={() => updateStatus(
-                    INFORMATION_UNDER_SCRUTINY_STATUS,
+                    Number(data.StatusID),
                     { clubbedWithCompId: Number(clubTarget), clubRule },
                     `Information clubbed under Rule 5(4)(${clubRule})`
                   )}
@@ -268,7 +613,7 @@ export default function InformantDetail() {
                   className="btn btn-outline-secondary"
                   disabled={busy || !data.ClubbedWithCompID}
                   onClick={() => updateStatus(
-                    INFORMATION_UNDER_SCRUTINY_STATUS,
+                    Number(data.StatusID),
                     { clubbedWithCompId: null, clubRule: null },
                     'Information unlinked'
                   )}

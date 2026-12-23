@@ -92,7 +92,9 @@ export default function Dashboard() {
     fetchDashboard(filters);
     if (!isPartyDashboard) {
       api.get('/masters/2').then((res) => setCompTypes(res.data || [])).catch(() => {});
-      api.get('/masters/12').then((res) => setStatuses(res.data || [])).catch(() => {});
+      api.get(`/masters/12${isInfoUser ? '?informationScope=information' : ''}`)
+        .then((res) => setStatuses(res.data || []))
+        .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -393,7 +395,7 @@ export default function Dashboard() {
                 </thead>
                 <tbody>
                   {displayRows.map((r, idx) => (
-                      <tr key={r.StatusID} onClick={() => navigate(`/complaints?statusIds=${r.StatusID}`)}>
+                      <tr key={r.StatusID} onClick={() => navigate(`${isInfoUser ? '/informant-register' : '/complaints'}?statusIds=${r.StatusID}`)}>
                         <td className="text-center text-muted" style={{ fontSize: '0.8rem' }}>{idx + 1}</td>
                         <td>
                           <span className={`badge-soft ${badgeTone(statusClass(r.StatusName))}`}>{statusText(r.StatusName)}</span>
